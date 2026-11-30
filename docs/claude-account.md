@@ -66,7 +66,8 @@ timestamps in `permits.json` under the account state directory. While permitted:
 `policy`, and `permitted_until`.
 
 Run `ai-best` in any shell to choose an account and start Claude in place.
-Use `ai-best -- --resume` to pass an option to Claude.
+Pass a prompt or Claude options directly (`ai-best "prompt"`, `ai-best -r`,
+`ai-best -c`), or use `ai-best -- --help` to see Claude's own help.
 Use `ai-best --help` for examples and `ai-best --version` for the installed
 picker version.
 

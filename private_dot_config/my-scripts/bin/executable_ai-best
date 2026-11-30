@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 
-import argparse
 from dataclasses import dataclass
 import json
 import os
@@ -9,7 +8,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 MIN_REMAINING = 10
 
 
@@ -56,33 +55,40 @@ class Candidate:
         return f"{self.name}  " + " · ".join(fields)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        prog="ai-best",
-        description="Choose a Claude account and start Claude in the current terminal.",
-        epilog=(
-            "Score each account by the lower of its 5-hour and 7-day remaining percentages. "
-            f"Skip accounts with less than {MIN_REMAINING}% in either window. Try configured "
-            "accounts with unknown usage after accounts with two known percentages. "
-            "Prefer unrestricted numbered slots (ai0, ai3, etc.) first. Restricted slots "
-            "(ai1, ai2) stay out unless granted a 7-day permit (`claude-account permit N`), "
-            "and are used only as fallback when no primary slot qualifies. Never start "
-            "ai-login; start that by name.\n\n"
-            "Examples:\n"
-            "  ai-best                    Start Claude here.\n"
-            "  ai-best -- --resume        Pass --resume to Claude.\n"
-            "  herdr-new-tab-ai-best      Start in a new Herdr tab.\n"
-            "  herdr-new-workspace-ai-best  Start in a new Herdr workspace."
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+def render_help() -> str:
+    return (
+        "usage: ai-best [CLAUDE_ARGS...]\n\n"
+        "Choose a Claude account and start Claude in the current terminal.\n\n"
+        "Score each account by the lower of its 5-hour and 7-day remaining percentages.\n"
+        f"Skip accounts with less than {MIN_REMAINING}% in either window. Try configured\n"
+        "accounts with unknown usage after accounts with two known percentages.\n"
+        "Prefer unrestricted numbered slots (ai0, ai3, etc.) first. Restricted slots\n"
+        "(ai1, ai2) stay out unless granted a 7-day permit (`claude-account permit N`),\n"
+        "and are used only as fallback when no primary slot qualifies. Never start\n"
+        "ai-login; start that by name.\n\n"
+        "Options:\n"
+        "  -h, --help                 show this help message and exit\n"
+        "  --version                  print the ai-best version and exit\n\n"
+        "Examples:\n"
+        "  ai-best                    Start Claude here.\n"
+        "  ai-best \"summarize README.md\"  Start with an initial prompt.\n"
+        "  ai-best -r                 Resume a Claude session.\n"
+        "  ai-best -c                 Continue the latest Claude session.\n"
+        "  ai-best -- --help          Show Claude's own help.\n"
+        "  herdr-new-tab-ai-best      Start in a new Herdr tab.\n"
+        "  herdr-new-workspace-ai-best  Start in a new Herdr workspace.\n"
     )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}",
-                        help="print the ai-best version and exit")
-    parser.add_argument("claude_args", nargs=argparse.REMAINDER, metavar="CLAUDE_ARG",
-                        help="arguments for Claude (prefix options with --)")
-    args = parser.parse_args().claude_args
-    if args and args[0] == "--":
-        args = args[1:]
+
+
+def main() -> None:
+    raw_args = sys.argv[1:]
+    if raw_args[:1] in (["-h"], ["--help"]):
+        sys.stdout.write(render_help())
+        return
+    if raw_args[:1] == ["--version"]:
+        print(f"ai-best {VERSION}")
+        return
+    args = raw_args[1:] if raw_args[:1] == ["--"] else raw_args
 
     account = Path(__file__).resolve().with_name("claude-account")
     try:

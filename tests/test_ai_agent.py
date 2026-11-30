@@ -386,7 +386,7 @@ class AiAgentTest(unittest.TestCase):
 
         res_ver = self.run_cli("--version")
         self.assertEqual(res_ver.returncode, 0, res_ver.stderr)
-        self.assertEqual(res_ver.stdout, "ai-agent 1.3.0\n")
+        self.assertEqual(res_ver.stdout, "ai-agent 1.4.0\n")
 
         res_json_no_dry = self.run_cli("--json")
         self.assertEqual(res_json_no_dry.returncode, 2)
@@ -403,7 +403,7 @@ class AiAgentTest(unittest.TestCase):
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
         proc = subprocess.Popen(
-            [str(SCRIPT), "-q", "--", "--resume", "abc"],
+            [str(SCRIPT), "-q", "--", "--model", "opus"],
             stdin=slave,
             stdout=slave,
             stderr=slave,
@@ -417,7 +417,7 @@ class AiAgentTest(unittest.TestCase):
         self.assertEqual(launch["pid"], proc.pid)
         self.assertEqual(launch["pgrp"], proc.pid)
         self.assertEqual(launch["tty"], os.ttyname(slave))
-        self.assertEqual(launch["args"], ["--resume", "abc"])
+        self.assertEqual(launch["args"], ["--model", "opus"])
 
         # Non-TTY launch prints diagnostics to stderr and keeps stdout strictly backend data.
         self._write_agy_quota(five_h=20, seven_d=20)
@@ -435,7 +435,7 @@ class AiAgentTest(unittest.TestCase):
         # ay has more quota, but -p/--print must still run on ai-round.
         self._write_agy_quota(five_h=95, seven_d=95)
         snap = self._claude_snapshot(("ai0", [40.0, 40.0], None))
-        for args in (["-p", "hi"], ["--print", "hi"], ["--print=text"], ["-cp", "hi"],
+        for args in (["-p", "hi"], ["--print", "hi"], ["--print=text"], ["-vp", "hi"],
                      ["--model", "opus", "-p", "hi"]):
             with self.subTest(args=args):
                 res = self.run_cli("--dry-run", "--json", "--", *args,
@@ -449,7 +449,7 @@ class AiAgentTest(unittest.TestCase):
                 self.assertIn("ay ineligible (script mode", data["selected"]["reason"])
 
         # Without script mode, the same quotas pick ay; a prompt after a nested `--` is not a flag.
-        for args in ([], ["--resume"], ["--", "-p"]):
+        for args in ([], ["--model", "opus"], ["--", "-p"]):
             with self.subTest(args=args):
                 res = self.run_cli("--dry-run", "--json", "--", *args,
                                    env_extra={"CLAUDE_SNAPSHOT_JSON": snap})
@@ -459,6 +459,143 @@ class AiAgentTest(unittest.TestCase):
         res = self.run_cli("--", "-p", "hi", env_extra={"CLAUDE_SNAPSHOT_JSON": snap})
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout), {"backend": "ai-round", "args": ["-p", "hi"]})
+
+    def test_positional_prompts_translate_for_ay_and_forward_for_ai_round(self) -> None:
+        self._write_agy_quota(five_h=90, seven_d=90)
+        snap_low = self._claude_snapshot(("ai0", [30.0, 30.0], None))
+
+        # Quoted positional prompt without `--` -> `-i <prompt>` on ay (dry-run and exec).
+        dry_ay = self.run_cli("--dry-run", "--json", "fix the bug",
+                              env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+        self.assertEqual(dry_ay.returncode, 0, dry_ay.stderr)
+        self.assertEqual(
+            json.loads(dry_ay.stdout)["data"]["selected"]["forwarded_args"],
+            ["-i", "fix the bug"],
+        )
+
+        exec_ay = self.run_cli("-q", "fix the bug", env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+        self.assertEqual(exec_ay.returncode, 0, exec_ay.stderr)
+        self.assertEqual(json.loads(exec_ay.stdout), {"backend": "ay", "args": ["-i", "fix the bug"]})
+
+        # Unquoted multi-word prompt -> joined into a single prompt string for both backends.
+        exec_multi_ay = self.run_cli("fix", "the", "bug", env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+        self.assertEqual(exec_multi_ay.returncode, 0, exec_multi_ay.stderr)
+        self.assertEqual(json.loads(exec_multi_ay.stdout), {"backend": "ay", "args": ["-i", "fix the bug"]})
+
+        self._write_agy_quota(five_h=20, seven_d=20)
+        snap_high = self._claude_snapshot(("ai0", [90.0, 90.0], None))
+        exec_round = self.run_cli("fix", "the", "bug", env_extra={"CLAUDE_SNAPSHOT_JSON": snap_high})
+        self.assertEqual(exec_round.returncode, 0, exec_round.stderr)
+        self.assertEqual(json.loads(exec_round.stdout), {"backend": "ai-round", "args": ["fix the bug"]})
+
+        # Options before/after prompt, backend flags after `--`, and script mode `-p` combination.
+        self._write_agy_quota(five_h=90, seven_d=90)
+        combo_ay = self.run_cli("fix the bug", "-q", "--", "--model", "gemini-4-neon-high",
+                                env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+        self.assertEqual(combo_ay.returncode, 0, combo_ay.stderr)
+        self.assertEqual(
+            json.loads(combo_ay.stdout),
+            {"backend": "ay", "args": ["--model", "gemini-4-neon-high", "-i", "fix the bug"]},
+        )
+
+        combo_script = self.run_cli("summarize", "--", "-p", env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+        self.assertEqual(combo_script.returncode, 0, combo_script.stderr)
+        self.assertEqual(
+            json.loads(combo_script.stdout),
+            {"backend": "ai-round", "args": ["-p", "summarize"]},
+        )
+
+        # Prompt text mentioning `-p` does NOT trigger script mode on ay.
+        text_with_p = self.run_cli("explain -p and -r and -c", env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+        self.assertEqual(text_with_p.returncode, 0, text_with_p.stderr)
+        self.assertEqual(
+            json.loads(text_with_p.stdout),
+            {"backend": "ay", "args": ["-i", "explain -p and -r and -c"]},
+        )
+
+    def test_positional_prompts_after_double_dash_and_edge_cases(self) -> None:
+        self._write_agy_quota(five_h=90, seven_d=90)
+        snap_low = self._claude_snapshot(("ai0", [30.0, 30.0], None))
+
+        # Positional prompts after `--` are translated to `-i` for ay.
+        after_dd = self.run_cli("--", "fix the bug", env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+        self.assertEqual(after_dd.returncode, 0, after_dd.stderr)
+        self.assertEqual(json.loads(after_dd.stdout), {"backend": "ay", "args": ["-i", "fix the bug"]})
+
+        after_dd_model = self.run_cli(
+            "--", "--model", "gemini-4-neon-high", "fix the bug",
+            env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low},
+        )
+        self.assertEqual(after_dd_model.returncode, 0, after_dd_model.stderr)
+        self.assertEqual(
+            json.loads(after_dd_model.stdout),
+            {"backend": "ay", "args": ["--model", "gemini-4-neon-high", "-i", "fix the bug"]},
+        )
+
+        # Unknown backend flag with a value is NOT rewritten to `-i`.
+        unknown_flag = self.run_cli(
+            "--", "--fallback-model", "sonnet",
+            env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low},
+        )
+        self.assertEqual(unknown_flag.returncode, 0, unknown_flag.stderr)
+        self.assertEqual(
+            json.loads(unknown_flag.stdout),
+            {"backend": "ay", "args": ["--fallback-model", "sonnet"]},
+        )
+
+        # Literal prompt starting with `-` after nested `--` uses `-i=...` for ay.
+        for literal in ("-p", "-r"):
+            with self.subTest(literal=literal):
+                res = self.run_cli("--", "--", literal, env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(
+                    json.loads(res.stdout),
+                    {"backend": "ay", "args": [f"-i={literal}"]},
+                )
+
+        # Combining positional prompt with `-i` fails cleanly with exit 2.
+        for args in (["first", "--", "-i", "second"], ["--", "-i", "first", "second"]):
+            with self.subTest(args=args):
+                conflict = self.run_cli(*args, env_extra={"CLAUDE_SNAPSHOT_JSON": snap_low})
+                self.assertEqual(conflict.returncode, 2, conflict.stderr)
+                self.assertIn("-i/--prompt-interactive", conflict.stderr)
+
+    def test_session_resume_and_continue_flags_are_rejected(self) -> None:
+        self._write_agy_quota(five_h=90, seven_d=90)
+        snap = self._claude_snapshot(("ai0", [90.0, 90.0], None))
+        cases = [
+            ["-r"],
+            ["-r", "abc"],
+            ["--resume"],
+            ["--resume=abc"],
+            ["-c"],
+            ["-c", "hi"],
+            ["--continue"],
+            ["--conversation", "abc"],
+            ["--conversation=abc"],
+            ["--", "-r"],
+            ["--", "-c"],
+            ["--", "--resume"],
+            ["--", "--continue"],
+            ["--", "-rc"],
+            ["--backend", "ay", "--", "-c"],
+            ["--backend", "ai-round", "--", "-r"],
+        ]
+        for args in cases:
+            with self.subTest(args=args):
+                res = self.run_cli(*args, env_extra={"CLAUDE_SNAPSHOT_JSON": snap})
+                self.assertEqual(res.returncode, 2, res.stderr)
+                self.assertEqual(res.stdout, "")
+                for expected in ("ay -c", "ay -r", "ai-round -c", "ai-round -r", "ai-best"):
+                    self.assertIn(expected, res.stderr)
+
+        res_json = self.run_cli("--dry-run", "--json", "-r", env_extra={"CLAUDE_SNAPSHOT_JSON": snap})
+        self.assertEqual(res_json.returncode, 2)
+        self.assertEqual(res_json.stdout, "")
+        err = json.loads(res_json.stderr)
+        self.assertFalse(err["ok"])
+        self.assertEqual(err["error"]["code"], "INVALID_USAGE")
+        self.assertIn("ay -c", err["error"]["fix"])
 
     def test_script_mode_rejects_forced_ay_and_never_falls_back_to_it(self) -> None:
         self._write_agy_quota(five_h=95, seven_d=95)

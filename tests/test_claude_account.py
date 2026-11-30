@@ -260,15 +260,35 @@ class ClaudeAccountTest(unittest.TestCase):
     def test_best_help_and_version_without_account_access(self):
         (self.bin / "claude-account").write_text("#!/bin/sh\nexit 99\n")
         self.env["HERDR_ENV"] = "0"
-        help_result = self.account("--help", command="ai-best")
-        self.assertEqual(help_result.returncode, 0, help_result.stderr)
-        for value in ("current terminal", "5-hour", "7-day", "10%", "unknown", "herdr-new-tab-ai-best"):
-            self.assertIn(value, help_result.stdout)
+        for flag in ("--help", "-h"):
+            help_result = self.account(flag, command="ai-best")
+            self.assertEqual(help_result.returncode, 0, help_result.stderr)
+            for value in ("current terminal", "5-hour", "7-day", "10%", "unknown", "herdr-new-tab-ai-best"):
+                self.assertIn(value, help_result.stdout)
         version = self.account("--version", command="ai-best")
         self.assertEqual(version.returncode, 0, version.stderr)
         self.assertRegex(version.stdout, r"^ai-best [0-9]+\.[0-9]+\.[0-9]+\n$")
-        invalid = self.account("--bogus", command="ai-best")
-        self.assertEqual(invalid.returncode, 2, invalid.stderr)
+
+    def test_best_forwards_prompts_and_claude_flags_without_double_dash(self):
+        self.prepare_accounts((0,))
+        self.observe(0, 80, 80)
+        cases = [
+            (["-r"], ["--dangerously-skip-permissions", "-r"]),
+            (["-c"], ["--dangerously-skip-permissions", "-c"]),
+            (["a prompt"], ["--dangerously-skip-permissions", "a prompt"]),
+            (["-c", "follow up"], ["--dangerously-skip-permissions", "-c", "follow up"]),
+            (["--", "--help"], ["--dangerously-skip-permissions", "--help"]),
+            (["--", "--version"], ["--dangerously-skip-permissions", "--version"]),
+            (["--", "--resume", "a prompt"], ["--dangerously-skip-permissions", "--resume", "a prompt"]),
+        ]
+        for args, expected_tail in cases:
+            with self.subTest(args=args):
+                result = self.account(*args, command="ai-best")
+                self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls()
+        self.assertEqual(len(calls), len(cases))
+        for call, (_, expected_tail) in zip(calls, cases):
+            self.assertEqual(call["args"][-len(expected_tail):], expected_tail)
 
     def test_best_ranks_both_windows_and_execs_claude_in_place(self):
         self.prepare_accounts((0, 3, 7))

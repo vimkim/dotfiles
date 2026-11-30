@@ -15,7 +15,7 @@ import sys
 import time
 from typing import Any, Mapping, Sequence
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 SCHEMA_VERSION = 1
 
 EXIT_OK = 0
@@ -34,6 +34,35 @@ VALID_PREFERS = ("ay", "ai-round")
 # `ay` must not run Claude-style script mode, so `-p`/`--print` limits selection to `ai-round`.
 SCRIPT_MODE_UNSUPPORTED = "script mode (-p/--print) unsupported"
 _SHORT_FLAGS_WITH_P = re.compile(r"-[A-Za-z]*p[A-Za-z]*")
+_SHORT_FLAGS_WITH_SESSION = re.compile(r"-[A-Za-z]*[rc][A-Za-z]*")
+SESSION_LONG_FLAGS = ("--resume", "--continue", "--conversation")
+_AGY_VALUE_FLAGS = frozenset({
+    "--add-dir",
+    "--agent",
+    "--effort",
+    "-i",
+    "--prompt-interactive",
+    "--input-format",
+    "--json-schema",
+    "--log-file",
+    "--mode",
+    "--model",
+    "--output-format",
+    "-p",
+    "--print",
+    "--prompt",
+    "--print-timeout",
+    "--project",
+    "--settings",
+})
+_AGY_BOOL_FLAGS = frozenset({
+    "--dangerously-skip-permissions",
+    "--disable-slash-commands",
+    "--new-project",
+    "--remote-agent",
+    "--remote-control",
+    "--sandbox",
+})
 
 
 @dataclass(frozen=True)
@@ -139,6 +168,7 @@ class ParsedCli:
     prefer: str
     min_remaining: int
     forwarded_args: tuple[str, ...]
+    prompt_args: tuple[str, ...] = ()
 
 
 def _is_finite_number(value: Any) -> bool:
@@ -203,6 +233,95 @@ def _split_flag_value(
     return argv[index + 1], index + 2
 
 
+def find_session_flag(args: Sequence[str]) -> str | None:
+    """Return the first session resume/continue flag before `--`, or None."""
+    for arg in args:
+        if arg == "--":
+            return None
+        head = arg.split("=", 1)[0]
+        if head in SESSION_LONG_FLAGS or _SHORT_FLAGS_WITH_SESSION.fullmatch(head):
+            return arg
+    return None
+
+
+def _session_flag_error(flag: str) -> CliError:
+    return CliError(
+        "INVALID_USAGE",
+        f"Session option {flag!r} is not supported by ai-agent because ay (agy) and "
+        "ai-round (Claude) do not share session history, and agy does not support bare -r.",
+        "Run `ay -c`, `ay -r <id>`, `ai-round -c`, `ai-round -r`, or `ai-best -r`/`-c` directly.",
+        exit_code=EXIT_USAGE,
+    )
+
+
+def _has_interactive_prompt_flag(args: Sequence[str]) -> bool:
+    for arg in args:
+        if arg == "--":
+            return False
+        head = arg.split("=", 1)[0]
+        if head in {"-i", "--prompt-interactive"}:
+            return True
+    return False
+
+
+def _prompt_conflict_error() -> CliError:
+    return CliError(
+        "INVALID_USAGE",
+        "Cannot combine a positional prompt with -i/--prompt-interactive.",
+        "Pass the prompt either as a positional argument or with -i/--prompt-interactive, not both.",
+        exit_code=EXIT_USAGE,
+    )
+
+
+def _build_backend_args(
+    backend_name: str,
+    forwarded_args: tuple[str, ...],
+    prompt_args: tuple[str, ...],
+) -> tuple[str, ...]:
+    if backend_name != "ay":
+        if not prompt_args:
+            return forwarded_args
+        return (*forwarded_args, " ".join(prompt_args))
+
+    kept: list[str] = []
+    trailing_positional: list[str] = []
+    idx = 0
+    while idx < len(forwarded_args):
+        arg = forwarded_args[idx]
+        if arg == "--":
+            trailing_positional.extend(forwarded_args[idx + 1 :])
+            break
+        if arg in _AGY_VALUE_FLAGS:
+            kept.append(arg)
+            if idx + 1 < len(forwarded_args):
+                kept.append(forwarded_args[idx + 1])
+                idx += 2
+            else:
+                idx += 1
+            continue
+        if arg.startswith("-"):
+            head = arg.split("=", 1)[0]
+            if arg in _AGY_BOOL_FLAGS or head in _AGY_VALUE_FLAGS or head in _AGY_BOOL_FLAGS:
+                kept.append(arg)
+                idx += 1
+                continue
+            kept.extend(forwarded_args[idx:])
+            break
+        trailing_positional.append(arg)
+        idx += 1
+
+    all_prompts = [*prompt_args, *trailing_positional]
+    if all_prompts:
+        if _has_interactive_prompt_flag(kept):
+            raise _prompt_conflict_error()
+        prompt_text = " ".join(all_prompts)
+        if prompt_text.startswith("-"):
+            kept.append(f"-i={prompt_text}")
+        else:
+            kept.extend(["-i", prompt_text])
+    return tuple(kept)
+
+
 def parse_cli(
     argv: Sequence[str],
     env: Mapping[str, str],
@@ -210,7 +329,7 @@ def parse_cli(
     stdout_isatty: bool,
     stderr_isatty: bool,
 ) -> ParsedCli:
-    """Parse ai-agent flags before `--` and preserve trailing backend args verbatim."""
+    """Parse ai-agent options and positional prompt before `--`, preserving trailing backend args."""
     raw_backend = env.get("AI_AGENT_BACKEND", DEFAULT_BACKEND).strip() or DEFAULT_BACKEND
     raw_prefer = env.get("AI_AGENT_PREFER", DEFAULT_PREFER).strip() or DEFAULT_PREFER
     raw_min = env.get("AI_AGENT_MIN_REMAINING", str(DEFAULT_MIN_REMAINING)).strip()
@@ -224,6 +343,7 @@ def parse_cli(
     status_only = False
     action = "run"
     forwarded: tuple[str, ...] = ()
+    prompt_list: list[str] = []
 
     backend = raw_backend
     prefer = raw_prefer
@@ -284,19 +404,20 @@ def parse_cli(
             min_raw, i = _split_flag_value(argv, i, "--min-remaining")
             continue
 
-        hint = (
-            f"Unknown ai-agent option {token!r}. Prefix backend options with `--`, "
-            f"e.g. `ai-agent -- {token}`."
-            if token.startswith("-")
-            else f"Unexpected positional argument {token!r}. Prefix backend arguments with `--`, "
-            f"e.g. `ai-agent -- {token}`."
-        )
-        raise CliError(
-            "INVALID_USAGE",
-            hint,
-            "Run `ai-agent --help` to see supported options.",
-            exit_code=EXIT_USAGE,
-        )
+        if token.startswith("-"):
+            bad_session = find_session_flag((token,))
+            if bad_session is not None:
+                raise _session_flag_error(bad_session)
+            raise CliError(
+                "INVALID_USAGE",
+                f"Unknown ai-agent option {token!r}. Prefix backend options with `--`, "
+                f"e.g. `ai-agent -- {token}`.",
+                "Run `ai-agent --help` to see supported options.",
+                exit_code=EXIT_USAGE,
+            )
+
+        prompt_list.append(token)
+        i += 1
 
     if action in {"help", "version"}:
         return ParsedCli(
@@ -308,7 +429,14 @@ def parse_cli(
             prefer=DEFAULT_PREFER,
             min_remaining=DEFAULT_MIN_REMAINING,
             forwarded_args=forwarded,
+            prompt_args=tuple(prompt_list),
         )
+
+    bad_session = find_session_flag(forwarded)
+    if bad_session is not None:
+        raise _session_flag_error(bad_session)
+    if prompt_list and _has_interactive_prompt_flag(forwarded):
+        raise _prompt_conflict_error()
 
     if backend not in VALID_BACKENDS:
         raise CliError(
@@ -352,6 +480,7 @@ def parse_cli(
         prefer=prefer,
         min_remaining=min_remaining,
         forwarded_args=forwarded,
+        prompt_args=tuple(prompt_list),
     )
 
 
@@ -692,7 +821,7 @@ def select_backend(
             selected=chosen,
             reason=f"forced by --backend {parsed.backend}",
             candidates=candidates,
-            forwarded_args=parsed.forwarded_args,
+            forwarded_args=_build_backend_args(chosen.name, parsed.forwarded_args, parsed.prompt_args),
         )
 
     available = [c for c in candidates if c.available]
@@ -727,7 +856,7 @@ def select_backend(
         selected=selected,
         reason=reason,
         candidates=candidates,
-        forwarded_args=parsed.forwarded_args,
+        forwarded_args=_build_backend_args(selected.name, parsed.forwarded_args, parsed.prompt_args),
     )
 
 
@@ -781,10 +910,14 @@ def _format_candidate_line(candidate: BackendCandidate, now: float, *, use_color
 
 
 def render_help() -> str:
-    return f"""usage: ai-agent [OPTIONS] [-- BACKEND_ARGS...]
+    return f"""usage: ai-agent [OPTIONS] [PROMPT] [-- BACKEND_ARGS...]
 
 Automatically choose between `ay` (Antigravity CLI) and `ai-round` (Claude)
 using remaining quota, then exec the chosen CLI in this terminal.
+
+Arguments:
+  PROMPT                     Initial prompt passed without `--` (translated to `-i`
+                             for `ay`, or forwarded directly to `ai-round`)
 
 Selection policy:
   - Scores each eligible backend by its lowest known remaining window (5h, 7d).
@@ -795,6 +928,10 @@ Selection policy:
     and are used only as fallback when neither primary slots nor `ay` qualify.
   - Script mode (-p/--print in BACKEND_ARGS) never selects `ay`; it uses
     `ai-round` only, and `--backend ay` with -p fails with exit 2.
+  - Session resume/continue flags (-r, --resume, -c, --continue, --conversation)
+    are rejected because sessions are backend-specific and `agy` requires an ID
+    for `-r`. Run `ay -c`, `ay -r <id>`, `ai-round -c`, `ai-round -r`, or
+    `ai-best -r`/`-c` directly.
   - Prefers backends with two known windows over partial/unknown caches,
     breaking ties by --prefer (default: {DEFAULT_PREFER}).
   - Never selects OpenAI Codex.
@@ -817,13 +954,15 @@ Config precedence: flags > environment variables > built-in defaults.
 Exit codes:
   0   Success (launched backend or completed dry-run/help/version)
   1   Domain failure (no backend qualifies at threshold)
-  2   Invalid usage (bad flags, --json/--plain without --dry-run/--status, or --backend ay with -p)
+  2   Invalid usage (bad flags, session flags -r/-c, --json/--plain without --dry-run/--status, or --backend ay with -p)
   78  Configuration error (required backend executable missing)
 
 Examples:
   ai-agent                               Choose and launch ay or ai-round here.
+  ai-agent "summarize README.md"         Start interactively with an initial prompt.
   ai-agent --dry-run --json              Inspect quota comparison as JSON.
-  ai-agent --prefer ai-round -- --resume Prefer Claude round-robin on ties and pass --resume.
+  ai-agent --prefer ai-round -- --model opus
+                                         Prefer Claude round-robin on ties and pass --model opus.
   ai-agent -- -p "summarize README.md"   Script mode; always runs ai-round.
 """
 

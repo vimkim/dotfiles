@@ -385,13 +385,16 @@ source in `~/.local/state/claude-accounts`. Run setup in a normal shell.
 `ai-status` shows every account's nickname, username, credential state, and
 available usage, including cached readings for saved tokens.
 `ai-best` compares unrestricted saved accounts (`ai0`, `ai3`, and up) by
-available usage first and starts Claude in the current terminal. `ai-round`
+available usage first and starts Claude in the current terminal (forwarding
+prompts, `-r`, and `-c` directly without `--`). `ai-round`
 rotates through unrestricted saved accounts first, skipping any with a current
 reading below 20%. Both pickers, and `ai-agent`, leave `ai-login` for launches
 by name, and keep restricted slots (`ai1`, `ai2`) out unless granted a
 temporary 7-day fallback permit with `claude-account permit N`. `ai-agent`
 chooses between `ay` and `ai-round` by quota (preferring `ay` over fallback
-slots). With `-p` or `--print` after `--`, it runs `ai-round` only, because
+slots) and accepts positional prompts without `--` (translating them to `-i`
+for `ay`), while blocking `-r`/`-c` because sessions are backend-specific.
+With `-p` or `--print` after `--`, it runs `ai-round` only, because
 `ay` does not support script mode. In Herdr, use
 `herdr-new-tab-ai-best` or `herdr-new-workspace-ai-best` to run `ai-best` in a
 new tab or workspace.
