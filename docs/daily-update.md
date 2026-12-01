@@ -83,8 +83,10 @@ sync engines.
 
 The `my-cubrid` entry uses `just daily-update`. This installs the freshly
 fetched updater (a uv tool in `my-cubrid/tools/daily-update-cubrid`) through
-`just sync`, then runs `daily-update-cubrid update --skip-dotfiles`. Dotfiles
-are handled once by the outer run. Missing CUBRID checkouts are reported as not
+`just sync`, then runs `daily-update-cubrid update --skip-dotfiles` and
+`daily-update-cubrid-dev2 update` (dev2 sites and services; same tool, separate
+inventory, no dotfiles step). The second runs even when the first fails, and
+the recipe reports the worse result. Dotfiles are handled once by the outer run. Missing CUBRID checkouts are reported as not
 installed; `daily-update-cubrid setup` clones and installs them, and
 `daily-update-cubrid status` reports them offline. Neither runs automatically. CUBRID skips and failures reach the general summary, and remaining
 maintenance continues. `--dotfiles-only`, `--remind`, `--status`, `--stale`,
