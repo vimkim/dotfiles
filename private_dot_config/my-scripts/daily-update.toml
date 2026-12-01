@@ -4,6 +4,8 @@
 # gh-pr-comments-fetch, cubrid-dev2-pr, and volmap from both daily updaters.
 # These exclusions reflect the owner's workflow, not project quality or status.
 # See docs/daily-update.md before reconsidering the inventory.
+# Entries with a profile run only on machines that enable it (opt-in); see
+# daily-update-profiles.toml. Profiles never weaken collection protection.
 [[projects]]
 name = "my-skills"
 path = "~/gh/my-skills"
@@ -15,6 +17,7 @@ name = "my-cubrid-skills"
 path = "~/gh/my-cubrid-skills"
 github = "vimkim/my-cubrid-skills"
 kind = "collection"
+profile = "cubrid"
 # CUBRID upkeep owns synchronization; retain external-update/prune protection.
 update = false
 
@@ -56,9 +59,10 @@ github = "vimkim/dirpick"
 primary_main = true
 
 [[projects]]
-# CUBRID employment: set update = false here to stop automatic CUBRID upkeep.
+# Runs only where the cubrid profile is enabled (CUBRID work machines).
 name = "my-cubrid"
 path = "~/my-cubrid"
 github = "vimkim/my-cubrid"
+profile = "cubrid"
 primary_main = true
 recipe = "daily-update"

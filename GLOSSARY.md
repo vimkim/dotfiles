@@ -21,3 +21,7 @@ The directory's own name, excluding ancestor paths and descriptive attributes di
 
 **Directory picker metadata**:
 Descriptive attributes shown alongside a directory's name to help choose it, separate from the name used for searching.
+
+**Profile**:
+A named, opt-in group of `daily-update` inventory entries, such as `cubrid`, that a machine enables for upkeep. On each machine a profile is enabled, disabled, or undetermined; only enabled profiles run. Profiles gate upkeep, never collection protection.
+_Avoid_: Feature, group, machine role

@@ -18,6 +18,7 @@ class Project:
     primary_main: bool = False
     recipe: str = "sync"
     update: bool = True
+    profile: str | None = None
 
     @property
     def label(self):
@@ -29,6 +30,9 @@ def default_config():
         Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
         / "my-scripts/daily-update.toml"
     )
+
+
+PROFILE_NAME = r"[a-z][a-z0-9-]*"
 
 
 def load_projects(path):
@@ -47,6 +51,7 @@ def load_projects(path):
             "primary_main",
             "recipe",
             "update",
+            "profile",
         }:
             raise ValueError("invalid project fields")
         for key in ("name", "path", "github"):
@@ -68,6 +73,11 @@ def load_projects(path):
             )
         if not isinstance(update, bool):
             raise ValueError("update must be boolean")
+        profile = item.get("profile")
+        if profile is not None and not (
+            isinstance(profile, str) and re.fullmatch(PROFILE_NAME, profile)
+        ):
+            raise ValueError("profile must be a lowercase name")
         recipe = item.get("recipe", "sync")
         if not isinstance(recipe, str) or not re.fullmatch(
             r"[A-Za-z_][A-Za-z0-9_-]*", recipe
@@ -77,7 +87,9 @@ def load_projects(path):
             raise ValueError("duplicate project name or path")
         names.add(item["name"])
         paths.add(path.resolve())
-        projects.append(Project(item["name"], path, item["github"], kind, primary, recipe, update))
+        projects.append(
+            Project(item["name"], path, item["github"], kind, primary, recipe, update, profile)
+        )
     return projects
 
 
@@ -168,8 +180,19 @@ def sync(project):
         raise Failed(f"{project.recipe} exit {result.returncode}")
 
 
-def run_projects(projects, results):
-    ordered = [project for project in projects if project.update]
+def selected(project, profiles, only=False):
+    """Profiles gate upkeep only; callers keep the full list for protection."""
+    if project.profile is None:
+        return not only
+    return project.profile in profiles
+
+
+def run_projects(projects, results, profiles=frozenset(), only=False):
+    ordered = [
+        project
+        for project in projects
+        if project.update and selected(project, profiles, only)
+    ]
     if os.environ.get("DAILY_UPDATE_COLLECTION_ORDER") == "cubrid-first":
         slots = [i for i, p in enumerate(ordered) if p.kind == "collection"]
         for i, project in zip(slots, reversed([ordered[i] for i in slots])):

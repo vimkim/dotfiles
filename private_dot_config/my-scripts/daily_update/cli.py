@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import dotfiles, github, projects, skills, tools
+from . import dotfiles, github, profiles, projects, skills, tools
 from .common import Failed, Results
 from .state import State
 
@@ -30,6 +30,22 @@ def parser():
         ("reset", "clear today's stamp"),
     ):
         mode.add_argument(f"--{flag}", action="store_true", help=help_text)
+    group = cli.add_argument_group(
+        "profiles",
+        "Inventory entries with a profile run only when that profile is enabled. "
+        "This machine's choice lives in daily-update-profiles.toml next to the "
+        "inventory (chezmoi data profiles.NAME); without it, profiles stay disabled.",
+    )
+    for flag, help_text in (
+        ("with", "also upkeep profile NAME for this run (repeatable)"),
+        ("without", "skip profile NAME for this run (repeatable)"),
+        ("only", "refresh dotfiles and upkeep only profile NAME; no tool "
+                 "upgrades, skill maintenance or stamp (repeatable)"),
+    ):
+        group.add_argument(
+            f"--{flag}", dest=f"{flag}_profiles", action="append", default=[],
+            metavar="NAME", help=help_text,
+        )
     return cli
 
 
@@ -37,7 +53,17 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ["help"]:
         argv = ["--help"]
-    args = parser().parse_args(argv)
+    cli = parser()
+    args = cli.parse_args(argv)
+    chosen = args.with_profiles, args.without_profiles, args.only_profiles
+    if any(chosen) and (
+        args.dotfiles_only or args.remind or args.status or args.stale or args.prune or args.reset
+    ):
+        cli.error("--with, --without and --only apply only to a normal run")
+    try:
+        profiles.check_flags(*chosen)
+    except profiles.UsageError as error:
+        cli.error(str(error))
     state = State()
     try:
         if args.remind:
@@ -70,6 +96,23 @@ def main(argv=None):
         if args.prune:
             skills.prune(configured, state)
             return 0
+        try:
+            machine = profiles.load(profiles.default_file())
+        except (OSError, ValueError) as error:
+            raise Failed(
+                f"invalid profiles file {profiles.default_file()}: {error}"
+            ) from error
+        try:
+            active, warnings = profiles.resolve(configured, machine, *chosen)
+        except profiles.UsageError as error:
+            cli.error(str(error))
+        for line in warnings + profiles.hints(configured, machine, sum(chosen, [])):
+            print(line, file=sys.stderr)
+        if args.only_profiles:
+            results = Results()
+            results.run("dotfiles", dotfiles.update)
+            projects.run_projects(configured, results, active, only=True)
+            return results.summary()
         results = Results()
         results.run("dotfiles", dotfiles.update)
         results.run("gh", github.cli)
@@ -78,7 +121,7 @@ def main(argv=None):
             results.run(f"gh-stack skill:{agent}", lambda agent=agent: github.skill(agent))
         results.run("codex", tools.codex)
         results.run("claude", lambda: tools.upgrade("claude", "update"))
-        projects.run_projects(configured, results)
+        projects.run_projects(configured, results, active)
         results.run("skills", lambda: skills.update(configured))
 
         def scan():

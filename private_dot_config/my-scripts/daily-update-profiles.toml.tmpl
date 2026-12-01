@@ -1,0 +1,10 @@
+{{- /* Absent until chezmoi init records [data.profiles]: profiles stay undetermined. */ -}}
+{{- if hasKey . "profiles" -}}
+{{- $enabled := list -}}
+{{- range $name, $on := .profiles -}}
+{{- if $on }}{{ $enabled = append $enabled $name }}{{ end -}}
+{{- end -}}
+# Generated from [data.profiles] in the chezmoi config; change it with
+# chezmoi init --promptBool 'Enable the NAME profile=true|false'.
+profiles = {{ $enabled | toJson }}
+{{ end -}}

@@ -1,8 +1,13 @@
+{{- /* Machine profiles: the prompt text doubles as the --promptBool key. */ -}}
+{{- $cubrid := promptBoolOnce . "profiles.cubrid" "Enable the cubrid profile" -}}
 # pager = "diffnav"
 # Default pager kept for AI-agent friendliness (diffnav is a TUI).
 # For interactive review, use the `chzdiff` alias which pipes through diffnav.
-{{ with get . "deeptutorHome" }}
 
 [data]
+{{- with get . "deeptutorHome" }}
     deeptutorHome = {{ . | quote }}
-{{ end }}
+{{- end }}
+
+[data.profiles]
+    cubrid = {{ $cubrid }}

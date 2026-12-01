@@ -203,8 +203,12 @@ exit "${FAIL_APPLY:-0}"
         self.git(seed, 'push')
         return repo
 
+    def machine_profiles(self, text):
+        self.config.with_name('daily-update-profiles.toml').write_text(text)
+
     def test_default_upkeep_refreshes_updater_then_delegates_cubrid_once(self):
         self.default_cubrid_project()
+        self.machine_profiles('profiles = ["cubrid"]\n')
         result = self.run_daily()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         rows = self.logged().splitlines()
@@ -217,6 +221,7 @@ exit "${FAIL_APPLY:-0}"
 
     def test_cubrid_partial_and_failure_reach_general_summary(self):
         self.default_cubrid_project()
+        self.machine_profiles('profiles = ["cubrid"]\n')
         for code in (2, 1):
             with self.subTest(code=code):
                 result = self.run_daily(CUBRID_RESULT=str(code))
@@ -226,12 +231,24 @@ exit "${FAIL_APPLY:-0}"
                 self.assertEqual(self.run_daily('--remind').stdout, '')
 
     def test_protection_only_collection_keeps_identity_and_name_protection(self):
-        self.default_cubrid_project()
-        self.config.write_text(self.config.read_text().replace(
-            'name = "my-cubrid"\n', 'name = "my-cubrid"\nupdate = false\n'))
+        for disabled in ('update', 'profile'):
+            with self.subTest(disabled=disabled):
+                self.log.unlink(missing_ok=True)
+                self.assert_cubrid_collection_protected(disabled)
+
+    def assert_cubrid_collection_protected(self, disabled):
+        if not (self.home / 'my-cubrid').exists():
+            self.default_cubrid_project()
+        shutil.copyfile(SCRIPT.parents[1] / 'daily-update.toml', self.config)
+        if disabled == 'update':
+            self.machine_profiles('profiles = ["cubrid"]\n')
+            self.config.write_text(self.config.read_text().replace(
+                'name = "my-cubrid"\n', 'name = "my-cubrid"\nupdate = false\n'))
+        else:
+            self.machine_profiles('profiles = []\n')
         root = self.repos['my-cubrid-skills']
         skill = root / 'collision'
-        skill.mkdir()
+        skill.mkdir(exist_ok=True)
         (skill / 'SKILL.md').write_text('owned by CUBRID collection')
         lock = self.lock({
             'collision': {'source': 'someone/other'},
@@ -245,6 +262,137 @@ exit "${FAIL_APPLY:-0}"
             self.assertNotIn('npx', self.logged())
             self.assertNotIn('cubrid-upkeep:', self.logged())
             self.assertEqual(lock.read_bytes(), before)
+
+    def test_undetermined_profile_skips_cubrid_and_hints_once_when_checkout_exists(self):
+        self.default_cubrid_project()
+        result = self.run_daily()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('cubrid-upkeep:', self.logged())
+        self.assertNotIn('my-cubrid', result.stdout)
+        hints = [line for line in result.stderr.splitlines() if 'undetermined' in line]
+        self.assertEqual(len(hints), 1, result.stderr)
+        self.assertIn("profile 'cubrid'", hints[0])
+        self.assertIn('~/my-cubrid', hints[0])
+        self.assertIn("--promptBool 'Enable the cubrid profile=true'", hints[0])
+        self.assertIn('--with cubrid', hints[0])
+        self.assertIn('codex update', self.logged())
+        self.assertTrue((self.home / '.cache/daily-update.stamp').exists())
+
+    def test_non_cubrid_machine_is_silent_and_complete(self):
+        self.default_cubrid_project()
+        for decided, cubrid_exists in ((True, True), (False, False), (True, False)):
+            with self.subTest(decided=decided, cubrid_exists=cubrid_exists):
+                self.log.unlink(missing_ok=True)
+                profiles = self.config.with_name('daily-update-profiles.toml')
+                profiles.unlink(missing_ok=True)
+                if decided:
+                    self.machine_profiles('profiles = []\n')
+                if not cubrid_exists and (self.home / 'my-cubrid').exists():
+                    shutil.rmtree(self.home / 'my-cubrid')
+                result = self.run_daily()
+                # Previously a missing ~/my-cubrid made every run partial (exit 2).
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn('cubrid-upkeep:', self.logged())
+                self.assertNotIn('my-cubrid', result.stdout)
+                self.assertNotIn('daily-update:', result.stderr)
+
+    def test_with_and_without_override_the_machine_choice_for_one_run(self):
+        self.default_cubrid_project()
+        cases = ((None, ['--with', 'cubrid'], True), ('[]', ['--with', 'cubrid'], True),
+                 ('["cubrid"]', ['--without', 'cubrid'], False), ('["cubrid"]', [], True),
+                 ('[]', [], False))
+        for machine, args, runs in cases:
+            with self.subTest(machine=machine, args=args):
+                self.log.unlink(missing_ok=True)
+                self.config.with_name('daily-update-profiles.toml').unlink(missing_ok=True)
+                if machine is not None:
+                    self.machine_profiles(f'profiles = {machine}\n')
+                result = self.run_daily(*args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual('cubrid-upkeep:' in self.logged(), runs)
+                self.assertNotIn('undetermined', result.stderr)
+                self.assertIn(f"{self.repos['my-skills']}:before", self.logged())
+                self.assertIn('codex update', self.logged())
+
+    def test_only_refreshes_dotfiles_and_profile_projects_without_stamping(self):
+        self.default_cubrid_project()
+        result = self.run_daily('--only', 'cubrid')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = self.logged().splitlines()
+        self.assertEqual(rows.count('cubrid-upkeep:updated:--skip-dotfiles'), 1)
+        self.assertLess(rows.index('dotfiles:before'),
+                        rows.index('cubrid-upkeep:updated:--skip-dotfiles'))
+        for absent in ('codex', 'claude', 'gh ', 'npx', f"{self.repos['my-skills']}:"):
+            self.assertNotIn(absent, self.logged())
+        self.assertNotIn('stale scan', result.stdout)
+        self.assertFalse((self.home / '.cache/daily-update.stamp').exists())
+        self.assertNotIn('daily-update:', result.stderr)
+
+    def test_profile_flag_conflicts_are_rejected_before_any_work(self):
+        self.default_cubrid_project()
+        cases = {
+            ('--with', 'cubrid', '--without', 'cubrid'): 'both --with and --without',
+            ('--only', 'cubrid', '--with', 'cubrid'): '--only cannot be combined',
+            ('--only', 'cubrid', '--without', 'cubrid'): '--only cannot be combined',
+            ('--with', 'cubird'): 'unknown profile: cubird (declared: cubrid)',
+            ('--only', 'nosuch'): 'unknown profile: nosuch',
+            ('--status', '--with', 'cubrid'): 'apply only to a normal run',
+            ('--dotfiles-only', '--only', 'cubrid'): 'apply only to a normal run',
+            ('--prune', '--without', 'cubrid'): 'apply only to a normal run',
+        }
+        for args, message in cases.items():
+            with self.subTest(args=args):
+                result = self.run_daily(*args)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.logged(), '')
+                self.assertFalse((self.home / '.cache/daily-update.stamp').exists())
+
+    def test_invalid_profiles_are_config_errors_and_unknown_machine_names_warn(self):
+        self.default_cubrid_project()
+        original = self.config.read_text()
+        for content in (original.replace('profile = "cubrid"', 'profile = "CUBRID"', 1),
+                        original.replace('profile = "cubrid"', 'profile = ["cubrid"]', 1)):
+            with self.subTest(content=content[-80:]):
+                self.config.write_text(content)
+                result = self.run_daily()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('invalid project config', result.stderr)
+                self.assertEqual(self.logged(), '')
+        self.config.write_text(original)
+        for machine in ('profiles = "cubrid"\n', 'profiles = ["Cubrid"]\n',
+                        'profiles = []\nextra = 1\n', '{broken'):
+            with self.subTest(machine=machine):
+                self.machine_profiles(machine)
+                result = self.run_daily()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('invalid profiles file', result.stderr)
+                self.assertEqual(self.logged(), '')
+                self.assertFalse((self.home / '.cache/daily-update.stamp').exists())
+        self.machine_profiles('profiles = ["cubrid", "retired"]\n')
+        result = self.run_daily()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ignoring profile 'retired'", result.stderr)
+        self.assertIn('cubrid-upkeep:', self.logged())
+
+    @unittest.skipUnless(CHEZMOI, 'chezmoi required')
+    def test_profiles_template_renders_machine_choice_or_stays_absent(self):
+        template = SCRIPT.parents[1] / 'daily-update-profiles.toml.tmpl'
+        cases = (({}, None), ({'profiles': {'cubrid': True}}, '["cubrid"]'),
+                 ({'profiles': {'cubrid': False}}, '[]'),
+                 ({'profiles': {'cubrid': True, 'alpha': True, 'off': False}}, '["alpha","cubrid"]'))
+        for data, expected in cases:
+            with self.subTest(data=data):
+                config = self.root / 'render.json'
+                config.write_text(json.dumps({'data': data}))
+                rendered = subprocess.run(
+                    [CHEZMOI, '--config', str(config), '--config-format', 'json',
+                     'execute-template', '--file', str(template)],
+                    env=self.env, check=True, capture_output=True, text=True).stdout
+                if expected is None:
+                    self.assertEqual(rendered.strip(), '')
+                else:
+                    self.assertIn(f'profiles = {expected}\n', rendered)
 
     def assert_other_runs(self, result, bad, code):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)

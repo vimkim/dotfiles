@@ -411,14 +411,18 @@ GitHub checkouts are listed in `~/.config/my-scripts/daily-update.toml`; add or
 reorder projects there. Each checkout is refreshed before its `just sync` recipe
 runs. The `my-cubrid` entry refreshes and installs `daily-update-cubrid`, then
 runs CUBRID upkeep, including `my-cubrid-skills` and `cubrid-tc-chronicle`.
-Set `update = false` on `my-cubrid` to disable this integration after leaving
-CUBRID. The protection-only `my-cubrid-skills` entry stays in the inventory.
+That entry belongs to the opt-in `cubrid` profile: it runs only on machines
+where `chezmoi init` recorded "Enable the cubrid profile" as true.
+The protection-only `my-cubrid-skills` entry stays protected on every machine.
 See [configuration and refresh policy](docs/daily-update.md).
 
 ```bash
 daily-update            # run everything, report stale skills, mark today done
 daily-update --dotfiles-only  # fetch + ff-only merge, then apply unchanged targets; no daily stamp
 daily-update --config /path/to/projects.toml  # use another project inventory
+daily-update --with cubrid     # also upkeep a disabled profile, this run only
+daily-update --without cubrid  # skip an enabled profile, this run only
+daily-update --only cubrid     # dotfiles + that profile only; no daily stamp
 daily-update --status   # show cached versions and whether today is done
 daily-update --stale    # list stale skills, changing nothing
 daily-update --prune    # delete the stale skills that --stale listed

@@ -14,6 +14,7 @@ The launcher delegates to `daily_update/cli.py`. The modules separate these jobs
 - `tools.py`: resolve and upgrade Codex and Claude Code.
 - `github.py`: install or upgrade GitHub CLI, gh-stack, and its Codex/Claude Code skills.
 - `projects.py`: validate the TOML inventory, refresh checkouts, and run installation recipes.
+- `profiles.py`: read this machine's profile choice, resolve `--with`/`--without`/`--only`, and print hints.
 - `skills.py`: update eligible third-party skills, scan stale skills, and prune recoverably.
 - `state.py`: maintain the daily stamp and produce offline reminder/status output.
 - `common.py`: execute commands and collect independent step outcomes.
@@ -54,9 +55,12 @@ An empty inventory uses `projects = []`.
 `update` defaults to `true`. With `update = false`, the project is never
 fetched or installed, while collection identities and skill names remain
 protected from third-party updates and pruning.
+`profile` is optional. Entries without it run on every machine. An entry with
+`profile = "NAME"` (lowercase letters, digits and hyphens) runs only when that
+profile is enabled; see [Machine profiles](#machine-profiles).
 
 The supplied list updates `my-skills` and personal tools, including
-`work-tracker` and the `my-cubrid` updater checkout.
+`work-tracker` and, in the `cubrid` profile, the `my-cubrid` updater checkout.
 `my-cubrid-skills` has `update = false` because `daily-update-cubrid` owns its
 synchronization. Its entry keeps the collection protected.
 Add a project by editing TOML; Python code needs no project-specific entry.
@@ -83,8 +87,52 @@ fetched updater through `just sync`, then runs
 run. CUBRID skips and failures reach the general summary, and remaining
 maintenance continues. `--dotfiles-only`, `--remind`, `--status`, `--stale`,
 and `--prune` never invoke CUBRID upkeep.
-To stop automatic CUBRID upkeep after leaving CUBRID, set `update = false`
-on the `my-cubrid` entry. Keep the protection-only `my-cubrid-skills` entry.
+Both CUBRID entries carry `profile = "cubrid"`. To stop automatic CUBRID
+upkeep after leaving CUBRID, disable the profile on that machine. Keep the
+protection-only `my-cubrid-skills` entry.
+
+### Machine profiles
+
+A profile is an opt-in group of inventory entries (see `GLOSSARY.md`). Each
+machine records its choice in chezmoi data, and normal runs read it from
+`daily-update-profiles.toml` next to the inventory
+(`~/.config/my-scripts/daily-update-profiles.toml`):
+
+| Machine state | Profiles file | Effect |
+| --- | --- | --- |
+| Undetermined | absent | Disabled. One stderr hint per profile whose upkept checkout exists. |
+| Disabled | `profiles = []` | Disabled, silently. |
+| Enabled | `profiles = ["cubrid"]` | Its entries run in inventory order. |
+
+`.chezmoi.toml.tmpl` asks once with `promptBoolOnce`, storing the answer as
+`[data.profiles] cubrid` in the chezmoi config. The managed source
+`private_dot_config/my-scripts/daily-update-profiles.toml.tmpl` renders the
+enabled names, and renders nothing until the question is answered. The prompt
+text is also the non-interactive key:
+
+```sh
+chezmoi init --promptBool 'Enable the cubrid profile=true'   # or =false
+chezmoi-apply-unmodified
+```
+
+A new profile needs its own `promptBoolOnce` line using the prompt
+`Enable the NAME profile`; the hint prints that command. The presence of a
+checkout never enables a profile.
+
+Flags override the machine choice for one normal run:
+
+- `--with NAME` adds a profile, and `--without NAME` removes one.
+- `--only NAME` refreshes dotfiles, then runs only that profile's entries. It
+  skips tool upgrades, third-party skill maintenance and the stale scan, and it
+  does not stamp the day.
+
+Each flag is repeatable. Unknown names, a name in both `--with` and
+`--without`, `--only` combined with either, and profile flags outside a normal
+run are usage errors (exit 2). They are rejected before any work starts.
+A malformed profiles file is a configuration error (exit 1) and stops all work.
+Enabled names absent from the inventory produce a warning and are ignored.
+Profiles gate fetching, installing and recipes only. Collection protection and
+pruning always use the full inventory.
 
 Python CLI recipes use regular `uv tool install --reinstall .` installations.
 Source changes reach installed commands on the next sync, including changes without a version bump.
