@@ -17,8 +17,8 @@ After `herdr tab create`, use the returned root pane ID in
 | `ai0` through `ai9` | The token saved for slot N with `claude-account add N`. |
 | `aip` | `ai "read prompt.md and execute"`. |
 | `ai-status` | All account nicknames, usernames, credential states, and available usage. |
-| `ai-best` | Compare unrestricted saved accounts (`ai0`, `ai3`, etc.) by remaining allowance; permitted `ai1`/`ai2` only as fallback. |
-| `ai-round` | Rotate through unrestricted saved accounts (`ai0`, `ai3`, etc.); permitted `ai1`/`ai2` only as fallback. Skip any below 20%. |
+| `ai-best` | Compare unrestricted saved accounts (`ai0`, `ai3`, `ai5`+) by remaining allowance; permitted `ai1`/`ai2`/`ai4` only as fallback. |
+| `ai-round` | Rotate through unrestricted saved accounts (`ai0`, `ai3`, `ai5`+); permitted `ai1`/`ai2`/`ai4` only as fallback. Skip any below 20%. |
 | `herdr-new-tab-ai-best` | Run `ai-best` in a new tab in the current Herdr workspace. |
 | `herdr-new-workspace-ai-best` | Run `ai-best` in a new Herdr workspace. |
 
@@ -40,9 +40,10 @@ All numbered slots (`ai0` through `ai9`) authenticate via `claude setup-token`
 (`CLAUDE_CODE_OAUTH_TOKEN`), so `ai0` is part of the primary automatic pool
 even if its declared email matches `ai-login`'s cached login email.
 
-Restricted team slots (`ai1` and `ai2`) are excluded from `ai-best`, `ai-round`,
-and `ai-agent` by default. Running `ai1` or `ai2` directly prints a warning to
-stderr and still launches Claude.
+Restricted team slots (`ai1`, `ai2`, and `ai4`) are excluded from `ai-best`,
+`ai-round`, and `ai-agent` by default. `ai4` (`dev2ai4`) belongs to another dev2
+pair, so it stays restricted like the two older team slots. Running a restricted
+slot directly prints a warning to stderr and still launches Claude.
 
 When you have team permission for a week, grant a temporary 7-day fallback
 permit:
@@ -56,11 +57,11 @@ claude-account revoke 1        # revoke early
 `permit` defaults to 7 days (`--days 1..30` supported) and stores expiration
 timestamps in `permits.json` under the account state directory. While permitted:
 
-- Direct `ai1`/`ai2` launches run without the warning.
+- Direct launches of the permitted slot run without the warning.
 - `ai-best`, `ai-round`, and `ai-agent` still prefer primary slots (`ai0`, `ai3`,
-  etc.) first, and use permitted fallback slots only when no primary slot
+  `ai5`+) first, and use permitted fallback slots only when no primary slot
   qualifies (and in `ai-agent`, only when `ay` also does not qualify).
-- Once the permit expires, `ai1`/`ai2` automatically revert to restricted.
+- Once the permit expires, the slot automatically reverts to restricted.
 
 `claude-account usage-snapshot` marks each row with `automatic`, `tier`,
 `policy`, and `permitted_until`.
@@ -75,7 +76,7 @@ Run either Herdr launcher from a Herdr pane. The new pane starts in your
 current working directory, and focus stays in your current pane.
 
 The picker reads the latest status-line observations for saved tokens. It
-lists `ai-login` as `manual only` and unpermitted `ai1`/`ai2` as `restricted`
+lists `ai-login` as `manual only` and unpermitted `ai1`/`ai2`/`ai4` as `restricted`
 for reference. It scores each eligible account by tier first (primary before
 fallback), then by the lower of its five-hour and weekly remaining percentages.
 Ties favor more five-hour allowance, then more weekly allowance. If both
@@ -91,8 +92,8 @@ Run `ai-round` to spread launches across accounts. It starts Claude in the
 current terminal. Use `ai-round --resume` to pass an option to Claude.
 
 `ai-round` reads the local usage cache for unrestricted numbered slots (`ai0`,
-`ai3`, and up) first. Only when none qualify does it rotate among permitted
-fallback slots (`ai1`, `ai2`), printing `(fallback)`.
+`ai3`, `ai5`, and up) first. Only when none qualify does it rotate among permitted
+fallback slots (`ai1`, `ai2`, `ai4`), printing `(fallback)`.
 It skips a slot if either current window shows less than 20% remaining.
 Missing or expired readings count as unknown, and slots with unknown readings
 get a turn if neither known window is below 20%. The launcher reports unknown
@@ -117,8 +118,8 @@ claude-account add 0 --label personal --username you@example.com
 2. Open the URL in a browser signed in to the account for `ai0`. A private
    window avoids picking up the account that is already signed in.
 3. Paste the printed token at the hidden prompt.
-4. Start the account with `ai0`. Automatic pickers include `ai0` and `ai3`+;
-   `ai1` and `ai2` stay out unless granted a temporary permit via
+4. Start the account with `ai0`. Automatic pickers include `ai0`, `ai3`, and `ai5`+;
+   `ai1`, `ai2`, and `ai4` stay out unless granted a temporary permit via
    `claude-account permit N`.
 
 `--paste` skips `claude setup-token` and only reads a token you already have.
@@ -191,9 +192,60 @@ send a message. The status line records the windows Claude supplies after a
 response. The saved setup-token is sufficient for this path. Check the cached
 values with `claude-account status 2`.
 
+To read setup-token windows without starting a session, see
+[Probe setup-token usage with a minimal request](#probe-setup-token-usage-with-a-minimal-request).
+
 A token's estimated expiration date is separate from subscription usage
 remaining. The report keeps all rows when a usage lookup fails. Its exit
 status does not indicate whether authentication succeeded.
+
+## Probe setup-token usage with a minimal request
+
+Numbered slots hold setup-tokens with only the `user:inference` scope. Claude's
+OAuth usage endpoint (`GET https://api.anthropic.com/api/oauth/usage`) requires
+`user:profile`, so it answers setup-tokens with `403 permission_error`
+(`oauth_scope_insufficient`). `count_tokens` is free but returns no rate-limit
+headers.
+
+A one-output-token Messages request returns the subscription windows in its
+response headers instead. `ai-status` does not do this; the local
+`cubrid-dev2-ai-monitor` collector (`~/gh/cubrid-dev2-ai-monitor/utils/collect.py`)
+does it every 10 minutes for the shared `dev2aiN` slots.
+
+```sh
+curl -sS -D - -o /dev/null https://api.anthropic.com/v1/messages \
+  -H "Authorization: Bearer $CLAUDE_CODE_OAUTH_TOKEN" \
+  -H 'anthropic-beta: oauth-2025-04-20' -H 'anthropic-version: 2023-06-01' \
+  -H 'content-type: application/json' \
+  -d '{"model":"claude-haiku-4-5","max_tokens":1,"messages":[{"role":"user","content":"."}]}' \
+  | grep -i '^anthropic-ratelimit-unified-'
+```
+
+Read these headers (utilization is a 0-1 fraction; remaining is `1 - utilization`):
+
+| Header | Meaning |
+|---|---|
+| `anthropic-ratelimit-unified-5h-utilization` / `-7d-utilization` | Used fraction of the five-hour / weekly window, two decimals (1% resolution). |
+| `anthropic-ratelimit-unified-5h-reset` / `-7d-reset` | Window reset, Unix epoch seconds. |
+| `anthropic-ratelimit-unified-5h-status` / `-7d-status` | `allowed`, `allowed_warning`, or `rejected`. |
+| `anthropic-ratelimit-unified-status` | Overall state; `rejected` means requests fail now. |
+| `anthropic-ratelimit-unified-representative-claim` | Window that decides the state: `five_hour` or `seven_day`. |
+
+The headers also arrive on `429 rate_limit_error` responses. A rejected probe
+runs no inference, so reading an exhausted account costs nothing.
+
+**Model choice (checked 2026-12-01).** `claude-haiku-4-5` is the cheapest model
+that works for this probe. `claude-haiku-5-5` is cheaper on the API price list
+but answers subscription setup-tokens with a bare `429` and no unified headers.
+`claude-3-haiku-20240307` and `claude-3-5-haiku-20241022` are retired (`404`).
+
+**Cost (measured 2026-12-01).** One accepted probe uses 8 input tokens and 1
+output token. At Haiku 4.5 API prices ($1 / $5 per million input / output
+tokens), that equals $0.000013 per probe. A 10-minute schedule makes 144 probes a
+day per account: about $0.0019 a day, or $0.06 for 30 days. Four accounts cost
+about $0.0075 a day, or $0.22 for 30 days. Subscription tokens are not billed per
+token; the same amount counts against the account's allowance and stays far below
+the headers' 1% resolution.
 
 ## Shell renewal reminders
 

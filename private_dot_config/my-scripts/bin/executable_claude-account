@@ -28,8 +28,9 @@ ROUND_MIN_REMAINING = 20
 # shares an email with ai-login.
 MANUAL_ONLY = ("login",)
 # Team-shared slots that stay out of automatic pickers until granted a temporary
-# fallback permit (`claude-account permit N`, default 7 days).
-PERMIT_REQUIRED = ("1", "2")
+# fallback permit (`claude-account permit N`, default 7 days). ai4 belongs to
+# another dev2 pair, so it stays restricted like ai1/ai2.
+PERMIT_REQUIRED = ("1", "2", "4")
 PERMIT_DEFAULT_DAYS = 7
 PERMIT_MAX_DAYS = 30
 SHORTCUTS = {
@@ -689,7 +690,7 @@ def run_round(args: list[str]) -> None:
 
 Start Claude in the current terminal. Rotate through unrestricted numbered slots
 (ai0, ai3, etc.) first. Never start ai-login.
-Restricted slots (ai1, ai2) stay out unless granted a 7-day permit with
+Restricted slots (ai1, ai2, ai4) stay out unless granted a 7-day permit with
 `claude-account permit N`, and are used only as fallback when no primary slot qualifies.
 Skip a slot if a current status line reading shows less than {ROUND_MIN_REMAINING}% remaining
 in either the 5-hour or 7-day window. Slots with unknown allowance get a turn.

@@ -121,12 +121,12 @@ class AiAgentTest(unittest.TestCase):
             name, rem, unavail = entry[:3]
             opts = entry[3] if len(entry) > 3 else {}
             selector = "login" if name == "ai-login" else name.removeprefix("ai")
-            default_tier = None if selector == "login" else (1 if selector in ("1", "2") else 0)
-            default_auto = selector not in ("login", "1", "2")
+            default_tier = None if selector == "login" else (1 if selector in ("1", "2", "4") else 0)
+            default_auto = selector not in ("login", "1", "2", "4")
             default_policy = (
                 "manual_only"
                 if selector == "login"
-                else ("permit_required" if selector in ("1", "2") else "primary")
+                else ("permit_required" if selector in ("1", "2", "4") else "primary")
             )
             rows.append(
                 {
