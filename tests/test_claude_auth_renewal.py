@@ -183,6 +183,7 @@ class RenewalTest(unittest.TestCase):
             if not is_nu:
                 os.write(master, b"exit\n")
             output = bytearray()
+            exit_sent = not is_nu
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 if select.select([master], [], [], 0.1)[0]:
@@ -193,8 +194,13 @@ class RenewalTest(unittest.TestCase):
                     if not chunk:
                         break
                     output.extend(chunk)
+                    # Reedline may query the cursor position (TERM=dumb skips it on
+                    # Nushell 0.117), but always enables bracketed paste once it reads input.
                     if b"\x1b[6n" in chunk:
-                        os.write(master, b"\x1b[1;1Rexit\r")
+                        os.write(master, b"\x1b[1;1R")
+                    if not exit_sent and (b"\x1b[?2004h" in output or b"\x1b[6n" in output):
+                        os.write(master, b"exit\r")
+                        exit_sent = True
                 elif child.poll() is not None:
                     break
             if child.poll() is None:
