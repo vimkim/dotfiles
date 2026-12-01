@@ -82,9 +82,11 @@ and reconciliation. Skill ownership, pruning and recovery stay in the collection
 sync engines.
 
 The `my-cubrid` entry uses `just daily-update`. This installs the freshly
-fetched updater through `just sync`, then runs
-`daily-update-cubrid --skip-dotfiles`. Dotfiles are handled once by the outer
-run. CUBRID skips and failures reach the general summary, and remaining
+fetched updater (a uv tool in `my-cubrid/tools/daily-update-cubrid`) through
+`just sync`, then runs `daily-update-cubrid update --skip-dotfiles`. Dotfiles
+are handled once by the outer run. Missing CUBRID checkouts are reported as not
+installed; `daily-update-cubrid setup` clones and installs them, and
+`daily-update-cubrid status` reports them offline. Neither runs automatically. CUBRID skips and failures reach the general summary, and remaining
 maintenance continues. `--dotfiles-only`, `--remind`, `--status`, `--stale`,
 and `--prune` never invoke CUBRID upkeep.
 Both CUBRID entries carry `profile = "cubrid"`. To stop automatic CUBRID
@@ -157,8 +159,8 @@ an explicit `cubrid-tcc sync-data` invocation.
 Both updaters fetch and fast-forward eligible source checkouts before running
 installation commands. The accepted tools use their existing Cargo/Just and uv
 installation interfaces; their source repositories need no changes.
-The companion updater's behavior and checkout
-paths are documented in `vimkim/my-cubrid`'s `CUBRID.md`.
+The companion updater's behavior is documented in `vimkim/my-cubrid`'s
+`CUBRID.md`; its checkout list is the TOML inventory bundled with that tool.
 
 ## Dotfiles, tools and third-party skills
 
