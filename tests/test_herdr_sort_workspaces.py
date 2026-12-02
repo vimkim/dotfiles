@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -84,15 +83,6 @@ class MockHerdrServer:
                 },
             }
 
-        if method == "workspace.rename":
-            wid = params["workspace_id"]
-            label = params["label"]
-            for ws in self.workspaces:
-                if ws["workspace_id"] == wid:
-                    ws["label"] = label
-                    return {"type": "workspace_renamed"}
-            raise AssertionError(f"unknown workspace_id in rename: {wid}")
-
         if method == "workspace.move":
             wid = params["workspace_id"]
             source_index = next(
@@ -108,22 +98,13 @@ class MockHerdrServer:
         raise AssertionError(f"unexpected method: {method}")
 
 
-def make_fake_cubrid_xref(bin_dir: Path, behavior_script: str) -> Path:
-    script_path = bin_dir / "cubrid-xref"
-    script_path.write_text(f"#!/usr/bin/env python3\n{behavior_script}\n", encoding="utf-8")
-    script_path.chmod(script_path.stat().st_mode | stat.S_IXUSR)
-    return script_path
-
-
 class HerdrSortWorkspacesTest(unittest.TestCase):
     def run_cli(
         self,
         workspaces: list[dict[str, str]],
         args: list[str],
         *,
-        fake_xref_body: str | None = None,
         use_socket_flag: bool = False,
-        remove_xref_from_path: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], MockHerdrServer]:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -132,15 +113,6 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
             env.pop("HERDR_SOCKET_PATH", None)
             if not use_socket_flag:
                 env["HERDR_SOCKET_PATH"] = str(socket_path)
-
-            if remove_xref_from_path:
-                env["PATH"] = str(tmp / "empty-bin")
-                (tmp / "empty-bin").mkdir()
-            elif fake_xref_body is not None:
-                fake_bin = tmp / "bin"
-                fake_bin.mkdir()
-                make_fake_cubrid_xref(fake_bin, fake_xref_body)
-                env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
 
             cli_args = [sys.executable, str(HELPER), *args]
             if use_socket_flag:
@@ -167,7 +139,7 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
             {"workspace_id": "w7", "label": "CBRD-10000"},
         ]
 
-        proc, server = self.run_cli(workspaces, ["--no-rename"])
+        proc, server = self.run_cli(workspaces, [])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(
             [(ws["workspace_id"], ws["label"]) for ws in server.workspaces],
@@ -191,7 +163,7 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
             {"workspace_id": "w5", "label": "CBRD-28277"},
         ]
 
-        proc, server = self.run_cli(workspaces, ["--no-rename"])
+        proc, server = self.run_cli(workspaces, [])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(
             [(ws["workspace_id"], ws["label"]) for ws in server.workspaces],
@@ -213,7 +185,7 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
             {"workspace_id": "w5", "label": "chezmoi"},
         ]
 
-        proc, server = self.run_cli(workspaces, ["--no-rename", "--desc"])
+        proc, server = self.run_cli(workspaces, ["--desc"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(
             [(ws["workspace_id"], ws["label"]) for ws in server.workspaces],
@@ -226,106 +198,36 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
             ],
         )
 
-    def test_pr_renaming_with_cubrid_xref_and_suffix_preservation(self) -> None:
-        xref_script = """
-import json, sys
-pr = sys.argv[-1]
-if pr == "8844":
-    print(json.dumps({
-        "ok": True,
-        "data": {"primary_issues": [{"key": "CBRD-28051"}]},
-    }))
-elif pr == "8845":
-    print(json.dumps({
-        "ok": True,
-        "data": {"primary_issues": [], "target_pr": {"primary_issues": ["cbrd-28052"]}},
-    }))
-elif pr == "9999":
-    print(json.dumps({
-        "ok": True,
-        "data": {"primary_issues": [{"key": "LETS-123"}]},
-    }))
-else:
-    sys.stderr.write("not found\\n")
-    raise SystemExit(1)
-"""
-        workspaces = [
-            {"workspace_id": "w1", "label": "PR-8844"},
-            {"workspace_id": "w2", "label": "PR-8844-review"},
-            {"workspace_id": "w3", "label": "PR-9999"},
-            {"workspace_id": "w4", "label": "PR-1234"},
-            {"workspace_id": "w5", "label": "CBRD-28051"},
-            {"workspace_id": "w6", "label": "PR-8845"},
-            {"workspace_id": "w7", "label": "herdr-commander"},
-        ]
-
-        proc, server = self.run_cli(workspaces, [], fake_xref_body=xref_script)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("warning:", proc.stderr)
-        self.assertEqual(
-            [(ws["workspace_id"], ws["label"]) for ws in server.workspaces],
-            [
-                ("w7", "herdr-commander"),
-                ("w3", "PR-9999"),
-                ("w4", "PR-1234"),
-                ("w5", "CBRD-28051"),
-                ("w1", "CBRD-28051-pr-8844"),
-                ("w2", "CBRD-28051-pr-8844-review"),
-                ("w6", "CBRD-28052-pr-8845"),
-            ],
-        )
-
-    def test_missing_cubrid_xref_is_non_fatal(self) -> None:
-        workspaces = [
-            {"workspace_id": "w1", "label": "PR-8844"},
-            {"workspace_id": "w2", "label": "CBRD-100"},
-            {"workspace_id": "w3", "label": "herdr-commander"},
-        ]
-
-        proc, server = self.run_cli(workspaces, [], remove_xref_from_path=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("cubrid-xref executable not found", proc.stderr)
-        self.assertEqual(
-            [(ws["workspace_id"], ws["label"]) for ws in server.workspaces],
-            [
-                ("w3", "herdr-commander"),
-                ("w1", "PR-8844"),
-                ("w2", "CBRD-100"),
-            ],
-        )
-
-    def test_no_rename_skips_cubrid_xref_and_keeps_pr_in_middle(self) -> None:
-        xref_script = "raise SystemExit(99)"
+    def test_pr_workspaces_are_not_renamed_and_sort_in_general_bucket(self) -> None:
         workspaces = [
             {"workspace_id": "w1", "label": "CBRD-28051"},
             {"workspace_id": "w2", "label": "PR-8844"},
-            {"workspace_id": "w3", "label": "herdr-commander"},
+            {"workspace_id": "w3", "label": "PR-8844-review"},
+            {"workspace_id": "w4", "label": "herdr-commander"},
         ]
 
-        proc, server = self.run_cli(workspaces, ["--no-rename"], fake_xref_body=xref_script)
+        proc, server = self.run_cli(workspaces, [])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stderr, "")
+        self.assertFalse(any(method == "workspace.rename" for method, _ in server.calls))
         self.assertEqual(
             [(ws["workspace_id"], ws["label"]) for ws in server.workspaces],
             [
-                ("w3", "herdr-commander"),
+                ("w4", "herdr-commander"),
                 ("w2", "PR-8844"),
+                ("w3", "PR-8844-review"),
                 ("w1", "CBRD-28051"),
             ],
         )
 
     def test_dry_run_performs_zero_mutations_and_reports_plan(self) -> None:
-        xref_script = """
-import json
-print(json.dumps({"ok": True, "data": {"primary_issues": [{"key": "CBRD-28051"}]}}))
-"""
         workspaces = [
             {"workspace_id": "w1", "label": "PR-8844"},
             {"workspace_id": "w2", "label": "herdr-commander"},
             {"workspace_id": "w3", "label": "CBRD-28051"},
         ]
 
-        proc, server = self.run_cli(workspaces, ["--dry-run"], fake_xref_body=xref_script)
+        proc, server = self.run_cli(workspaces, ["--dry-run"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual([method for method, _ in server.calls], ["session.snapshot"])
         self.assertEqual(
@@ -336,10 +238,9 @@ print(json.dumps({"ok": True, "data": {"primary_issues": [{"key": "CBRD-28051"}]
                 ("w3", "CBRD-28051"),
             ],
         )
-        self.assertIn("[dry-run] Would rename w1: PR-8844 -> CBRD-28051-pr-8844", proc.stdout)
         self.assertIn("1. herdr-commander (w2)", proc.stdout)
-        self.assertIn("2. CBRD-28051 (w3)", proc.stdout)
-        self.assertIn("3. CBRD-28051-pr-8844 (w1)", proc.stdout)
+        self.assertIn("2. PR-8844 (w1)", proc.stdout)
+        self.assertIn("3. CBRD-28051 (w3)", proc.stdout)
 
     def test_already_sorted_is_idempotent(self) -> None:
         workspaces = [
@@ -349,7 +250,7 @@ print(json.dumps({"ok": True, "data": {"primary_issues": [{"key": "CBRD-28051"}]
             {"workspace_id": "w4", "label": "CBRD-28051-pr-8844"},
         ]
 
-        proc, server = self.run_cli(workspaces, ["--no-rename"])
+        proc, server = self.run_cli(workspaces, [])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual([method for method, _ in server.calls], ["session.snapshot"])
         self.assertIn("Already sorted (4 workspaces)", proc.stdout)
@@ -360,7 +261,7 @@ print(json.dumps({"ok": True, "data": {"primary_issues": [{"key": "CBRD-28051"}]
             {"workspace_id": "w2", "label": "herdr-commander"},
         ]
 
-        json_proc, _ = self.run_cli(workspaces, ["--no-rename", "--json"], use_socket_flag=True)
+        json_proc, _ = self.run_cli(workspaces, ["--json"], use_socket_flag=True)
         self.assertEqual(json_proc.returncode, 0, json_proc.stderr)
         payload = json.loads(json_proc.stdout)
         self.assertTrue(payload["ok"])
@@ -377,7 +278,6 @@ print(json.dumps({"ok": True, "data": {"primary_issues": [{"key": "CBRD-28051"}]
                 {"workspace_id": "w3", "label": "herdr-commander"},
             ],
             ["--quiet"],
-            remove_xref_from_path=True,
         )
         self.assertEqual(quiet_proc.returncode, 0, quiet_proc.stderr)
         self.assertEqual(quiet_proc.stdout, "")

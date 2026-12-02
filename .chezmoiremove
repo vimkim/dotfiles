@@ -6,3 +6,8 @@
 
 # Retired Codex daily usage hook. hooks.json no longer runs it.
 .codex/hooks/daily-usage.py
+
+# Retired automatic Herdr CBRD->PR workspace renamer (PR naming handled by cubrid-worktree).
+.local/bin/herdr-sync-cbrd-pr-names
+.config/systemd/user/herdr-sync-cbrd-pr-names.service
+.config/systemd/user/herdr-sync-cbrd-pr-names.timer

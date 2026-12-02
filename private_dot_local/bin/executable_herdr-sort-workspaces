@@ -5,20 +5,16 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import re
 import socket
-import subprocess
 import sys
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 COMMANDER_LABEL_RE = re.compile(r"^herdr[-_\s]+commander$", re.IGNORECASE)
-PR_LABEL_RE = re.compile(r"^PR-(\d+)((?:[-_\s].*)?)$", re.IGNORECASE)
 CBRD_LABEL_RE = re.compile(r"^CBRD-(\d+)(.*)$", re.IGNORECASE)
-CBRD_KEY_RE = re.compile(r"\b(CBRD-\d+)\b", re.IGNORECASE)
 
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 SOCKET_TIMEOUT_SECONDS = 5.0
@@ -101,76 +97,6 @@ def resolve_socket_path(explicit_socket: Optional[str]) -> Path:
     return fallback
 
 
-def extract_first_cbrd_key(payload: dict[str, Any]) -> Optional[str]:
-    """Extract the first CBRD-NNNNN key from a cubrid-xref --json response."""
-    data = payload.get("data")
-    if not isinstance(data, dict):
-        return None
-
-    candidates: list[Any] = []
-    primary_issues = data.get("primary_issues")
-    if isinstance(primary_issues, list):
-        candidates.extend(primary_issues)
-
-    target_pr = data.get("target_pr")
-    if isinstance(target_pr, dict) and isinstance(target_pr.get("primary_issues"), list):
-        candidates.extend(target_pr["primary_issues"])
-
-    for item in candidates:
-        raw_value: Optional[str] = None
-        if isinstance(item, dict):
-            key = item.get("key")
-            if isinstance(key, str):
-                raw_value = key
-        elif isinstance(item, str):
-            raw_value = item
-        if raw_value:
-            match = CBRD_KEY_RE.search(raw_value)
-            if match:
-                return match.group(1).upper()
-    return None
-
-
-def lookup_pr_cbrd(
-    pr_number: str,
-    *,
-    timeout: float = 10.0,
-    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
-) -> tuple[Optional[str], Optional[str]]:
-    """Resolve PR number to its primary CBRD key using cubrid-xref --json --no-jira."""
-    try:
-        proc = runner(
-            ["cubrid-xref", "--json", "--no-jira", pr_number],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    except FileNotFoundError:
-        return None, f"cubrid-xref executable not found while looking up PR-{pr_number}"
-    except subprocess.TimeoutExpired:
-        return None, f"cubrid-xref timed out after {timeout}s while looking up PR-{pr_number}"
-    except OSError as exc:
-        return None, f"cubrid-xref failed for PR-{pr_number}: {exc}"
-
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip() or f"exit {proc.returncode}"
-        return None, f"cubrid-xref failed for PR-{pr_number}: {detail}"
-
-    try:
-        payload = json.loads(proc.stdout)
-    except json.JSONDecodeError as exc:
-        return None, f"cubrid-xref returned invalid JSON for PR-{pr_number}: {exc}"
-
-    if not isinstance(payload, dict) or not payload.get("ok"):
-        return None, f"cubrid-xref returned unsuccessful payload for PR-{pr_number}"
-
-    cbrd_key = extract_first_cbrd_key(payload)
-    if not cbrd_key:
-        return None, f"no CBRD issue found for PR-{pr_number}"
-    return cbrd_key, None
-
-
 def workspace_sort_key(label: str, orig_idx: int, *, descending: bool) -> tuple[int, int, int, str, int]:
     """Compute stable sort key: commander (0) < general (1) < CBRD-* (2)."""
     stripped = label.strip()
@@ -206,12 +132,9 @@ def sort_workspaces(
     client: HerdrClient,
     *,
     dry_run: bool = False,
-    no_rename: bool = False,
     descending: bool = False,
-    timeout: float = 10.0,
-    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> dict[str, Any]:
-    """Optionally rename PR-* workspaces via cubrid-xref, then sort all workspaces."""
+    """Sort workspaces (herdr-commander top, general middle, CBRD-* bottom)."""
     snapshot_result = client.request("session.snapshot", {})
     snapshot = snapshot_result.get("snapshot")
     raw_workspaces = snapshot.get("workspaces") if isinstance(snapshot, dict) else None
@@ -228,66 +151,6 @@ def sort_workspaces(
         raw_label = item.get("label")
         label = raw_label if isinstance(raw_label, str) else ""
         workspaces.append({"workspace_id": wid, "label": label})
-
-    renamed: list[dict[str, str]] = []
-    skipped_renames: list[dict[str, str]] = []
-    warnings: list[str] = []
-
-    if not no_rename:
-        pr_candidates: list[tuple[int, str, str]] = []
-        for idx, ws in enumerate(workspaces):
-            match = PR_LABEL_RE.fullmatch(ws["label"].strip())
-            if match:
-                pr_candidates.append((idx, match.group(1), match.group(2)))
-
-        unique_prs = list(dict.fromkeys(pr_num for _, pr_num, _ in pr_candidates))
-        lookup_results: dict[str, tuple[Optional[str], Optional[str]]] = {}
-        if unique_prs:
-            max_workers = min(8, len(unique_prs))
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                futures = {
-                    pr_num: pool.submit(lookup_pr_cbrd, pr_num, timeout=timeout, runner=runner)
-                    for pr_num in unique_prs
-                }
-                for pr_num, future in futures.items():
-                    lookup_results[pr_num] = future.result()
-
-        for idx, pr_num, suffix in pr_candidates:
-            ws = workspaces[idx]
-            wid = ws["workspace_id"]
-            old_label = ws["label"]
-            cbrd_key, err = lookup_results[pr_num]
-            if not cbrd_key:
-                reason = err or f"no CBRD issue found for PR-{pr_num}"
-                skipped_renames.append(
-                    {"workspace_id": wid, "label": old_label, "reason": reason}
-                )
-                warnings.append(f"{old_label} ({wid}): {reason}")
-                continue
-
-            new_label = f"{cbrd_key}-pr-{pr_num}{suffix}"
-            if not dry_run:
-                try:
-                    client.request(
-                        "workspace.rename",
-                        {"workspace_id": wid, "label": new_label},
-                    )
-                except HerdrError as exc:
-                    reason = str(exc)
-                    skipped_renames.append(
-                        {"workspace_id": wid, "label": old_label, "reason": reason}
-                    )
-                    warnings.append(f"{old_label} ({wid}): {reason}")
-                    continue
-
-            ws["label"] = new_label
-            renamed.append(
-                {
-                    "workspace_id": wid,
-                    "old_label": old_label,
-                    "new_label": new_label,
-                }
-            )
 
     indexed_sorted = sorted(
         enumerate(workspaces),
@@ -322,10 +185,7 @@ def sort_workspaces(
         "ok": True,
         "dry_run": dry_run,
         "order": "desc" if descending else "asc",
-        "renamed": renamed,
-        "skipped_renames": skipped_renames,
         "moves": moves,
-        "warnings": warnings,
         "final_order": [
             {"workspace_id": ws["workspace_id"], "label": ws["label"]}
             for ws in sorted_workspaces
@@ -341,12 +201,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Resolve renames and compute sort order without mutating Herdr.",
-    )
-    parser.add_argument(
-        "--no-rename",
-        action="store_true",
-        help="Skip PR-<N> -> CBRD-<M>-pr-<N> renaming via cubrid-xref.",
+        help="Compute sort order without mutating Herdr.",
     )
     order_group = parser.add_mutually_exclusive_group()
     order_group.add_argument(
@@ -362,7 +217,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--quiet",
         action="store_true",
-        help="Suppress normal output and non-fatal warnings.",
+        help="Suppress normal output.",
     )
     parser.add_argument(
         "--json",
@@ -373,20 +228,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--socket",
         help="Explicit Herdr Unix socket path.",
     )
-    parser.add_argument(
-        "--timeout",
-        type=float,
-        default=10.0,
-        help="Per-command cubrid-xref timeout in seconds (default: 10.0).",
-    )
     return parser
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.timeout <= 0:
-        parser.error("--timeout must be greater than 0")
 
     try:
         socket_path = resolve_socket_path(args.socket)
@@ -394,9 +241,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         summary = sort_workspaces(
             client,
             dry_run=args.dry_run,
-            no_rename=args.no_rename,
             descending=args.desc,
-            timeout=args.timeout,
         )
     except HerdrError as exc:
         if args.json:
@@ -410,14 +255,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if not args.quiet:
-        for warning in summary["warnings"]:
-            print(f"herdr-sort-workspaces: warning: {warning}", file=sys.stderr)
-
         prefix = "[dry-run] " if args.dry_run else ""
-        for item in summary["renamed"]:
-            verb = "Would rename" if args.dry_run else "Renamed"
-            print(f"{prefix}{verb} {item['workspace_id']}: {item['old_label']} -> {item['new_label']}")
-
         total = len(summary["final_order"])
         moved = len(summary["moves"])
         if moved == 0:
