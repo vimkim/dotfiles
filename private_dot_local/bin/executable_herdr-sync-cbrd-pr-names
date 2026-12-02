@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+
+"""Rename Herdr CBRD-xxxxx workspaces to CBRD-xxxxx-pr-yyyy when an open engine PR exists."""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Callable, Optional, Sequence
+
+CBRD_SPACE_RE = re.compile(r"^CBRD-\d+$", re.IGNORECASE)
+PULL_URL_RE = re.compile(r"/pull/(\d+)(?:[/?#].*)?$")
+
+
+def default_cache_dir() -> Path:
+    raw = os.environ.get("XDG_CACHE_HOME", "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path.home() / ".cache"
+
+
+def acquire_lock(lock_path: Path) -> Optional[Any]:
+    lock_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    handle = lock_path.open("a+", encoding="utf-8")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    except Exception:
+        handle.close()
+        raise
+    return handle
+
+
+def _run_cmd(
+    cmd: Sequence[str],
+    *,
+    timeout: float,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> subprocess.CompletedProcess[str]:
+    return runner(
+        list(cmd),
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _parse_json_dict(text: str) -> Optional[dict[str, Any]]:
+    stripped = text.strip()
+    if not stripped:
+        return None
+    try:
+        parsed = json.loads(stripped)
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _cmd_detail(proc: subprocess.CompletedProcess[str]) -> str:
+    return (proc.stderr or proc.stdout or "").strip() or f"exit {proc.returncode}"
+
+
+def _extract_open_engine_prs(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return []
+    bundles = data.get("bundles")
+    if not isinstance(bundles, list):
+        return []
+    by_number: dict[int, dict[str, Any]] = {}
+    for bundle in bundles:
+        if not isinstance(bundle, dict):
+            continue
+        engine = bundle.get("engine")
+        if not isinstance(engine, dict):
+            continue
+        if engine.get("state") != "open":
+            continue
+        number = engine.get("number")
+        if isinstance(number, bool) or not isinstance(number, int):
+            continue
+        by_number.setdefault(number, engine)
+    return [by_number[num] for num in sorted(by_number)]
+
+
+def _lookup_open_engine_prs(
+    ticket: str,
+    *,
+    refresh: bool,
+    ttl: float,
+    timeout: float,
+    runner: Callable[..., subprocess.CompletedProcess[str]],
+) -> tuple[list[dict[str, Any]], Optional[str]]:
+    cmd = ["cubrid-xref", "--json", "--no-jira"]
+    if refresh:
+        cmd.append("--refresh")
+    else:
+        cmd.extend(["--ttl", str(ttl)])
+    cmd.append(ticket)
+
+    try:
+        proc = _run_cmd(cmd, timeout=timeout, runner=runner)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        return [], f"cubrid-xref failed for {ticket}: {exc}"
+
+    if proc.returncode == 1:
+        return [], None
+    if proc.returncode != 0:
+        return [], f"cubrid-xref exited {proc.returncode} for {ticket}: {_cmd_detail(proc)}"
+
+    payload = _parse_json_dict(proc.stdout)
+    if payload is None or payload.get("ok") is False:
+        return [], f"cubrid-xref returned invalid JSON for {ticket}"
+
+    return _extract_open_engine_prs(payload), None
+
+
+def _disambiguate_pr(
+    workspace_id: str,
+    open_prs: list[dict[str, Any]],
+    *,
+    timeout: float,
+    runner: Callable[..., subprocess.CompletedProcess[str]],
+) -> Optional[dict[str, Any]]:
+    try:
+        proc = _run_cmd(
+            ["herdr", "pane", "list", "--workspace", workspace_id],
+            timeout=timeout,
+            runner=runner,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0:
+        return None
+
+    payload = _parse_json_dict(proc.stdout)
+    if payload is None:
+        return None
+    panes = payload.get("result", {}).get("panes", [])
+    if not isinstance(panes, list):
+        return None
+
+    dirs: list[Path] = []
+    seen_dirs: set[str] = set()
+    for pane in panes:
+        if not isinstance(pane, dict):
+            continue
+        for key in ("cwd", "foreground_cwd"):
+            raw = pane.get(key)
+            if not isinstance(raw, str) or not raw:
+                continue
+            try:
+                resolved = Path(raw).resolve()
+                if not resolved.is_dir():
+                    continue
+                norm = str(resolved)
+            except OSError:
+                continue
+            if norm not in seen_dirs:
+                seen_dirs.add(norm)
+                dirs.append(resolved)
+
+    by_number = {pr["number"]: pr for pr in open_prs}
+    by_url = {
+        str(pr.get("url", "")).rstrip("/"): pr
+        for pr in open_prs
+        if isinstance(pr.get("url"), str) and pr.get("url")
+    }
+    pr_url_matches: dict[int, dict[str, Any]] = {}
+    head_ref_matches: dict[int, dict[str, Any]] = {}
+
+    for repo_dir in dirs:
+        try:
+            branch_proc = _run_cmd(
+                ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+                timeout=timeout,
+                runner=runner,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            continue
+        if branch_proc.returncode != 0:
+            continue
+        branch = branch_proc.stdout.strip()
+        if not branch or branch == "HEAD":
+            continue
+
+        try:
+            pr_url_proc = _run_cmd(
+                ["git", "-C", str(repo_dir), "config", "--get", f"branch.{branch}.pr-url"],
+                timeout=timeout,
+                runner=runner,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            pr_url_proc = None
+
+        if pr_url_proc is not None and pr_url_proc.returncode == 0:
+            raw_url = pr_url_proc.stdout.strip().rstrip("/")
+            matched = by_url.get(raw_url)
+            if matched is None:
+                m = PULL_URL_RE.search(raw_url)
+                if m:
+                    matched = by_number.get(int(m.group(1)))
+            if matched is not None:
+                pr_url_matches[matched["number"]] = matched
+
+        for pr in open_prs:
+            head_ref = pr.get("head_ref")
+            if isinstance(head_ref, str) and head_ref == branch:
+                head_ref_matches[pr["number"]] = pr
+
+    if len(pr_url_matches) == 1:
+        return next(iter(pr_url_matches.values()))
+    if not pr_url_matches and len(head_ref_matches) == 1:
+        return next(iter(head_ref_matches.values()))
+    return None
+
+
+def sync_workspaces(
+    *,
+    dry_run: bool = False,
+    refresh: bool = False,
+    ttl: float = 0.25,
+    timeout: float = 20.0,
+    ignore_no_session: bool = False,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> tuple[dict[str, Any], int]:
+    summary: dict[str, Any] = {
+        "ok": True,
+        "dry_run": dry_run,
+        "herdr_available": True,
+        "scanned": 0,
+        "renamed": [],
+        "skipped": [],
+        "errors": [],
+    }
+
+    try:
+        ws_proc = _run_cmd(["herdr", "workspace", "list"], timeout=timeout, runner=runner)
+    except FileNotFoundError as exc:
+        summary["ok"] = False
+        summary["herdr_available"] = False
+        summary["errors"].append(f"herdr executable not found: {exc}")
+        return summary, 1
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        summary["herdr_available"] = False
+        if ignore_no_session:
+            return summary, 0
+        summary["ok"] = False
+        summary["errors"].append(f"herdr workspace list failed: {exc}")
+        return summary, 1
+
+    if ws_proc.returncode != 0:
+        summary["herdr_available"] = False
+        if ignore_no_session:
+            return summary, 0
+        summary["ok"] = False
+        summary["errors"].append(f"herdr workspace list failed: {_cmd_detail(ws_proc)}")
+        return summary, 1
+
+    ws_payload = _parse_json_dict(ws_proc.stdout)
+    workspaces = (
+        ws_payload.get("result", {}).get("workspaces")
+        if ws_payload is not None and isinstance(ws_payload.get("result"), dict)
+        else None
+    )
+    if not isinstance(workspaces, list):
+        summary["ok"] = False
+        summary["errors"].append("herdr workspace list returned invalid JSON payload")
+        return summary, 1
+
+    candidates: list[tuple[str, str, str]] = []
+    for ws in workspaces:
+        if not isinstance(ws, dict):
+            continue
+        ws_id = ws.get("workspace_id")
+        label = ws.get("label")
+        if not isinstance(ws_id, str) or not ws_id or not isinstance(label, str):
+            continue
+        if CBRD_SPACE_RE.fullmatch(label):
+            candidates.append((ws_id, label, label.upper()))
+
+    summary["scanned"] = len(candidates)
+
+    xref_cache: dict[str, tuple[list[dict[str, Any]], Optional[str]]] = {}
+    for _, _, ticket in candidates:
+        if ticket not in xref_cache:
+            xref_cache[ticket] = _lookup_open_engine_prs(
+                ticket,
+                refresh=refresh,
+                ttl=ttl,
+                timeout=timeout,
+                runner=runner,
+            )
+
+    for ws_id, label, ticket in candidates:
+        open_prs, lookup_err = xref_cache[ticket]
+        if lookup_err is not None:
+            summary["errors"].append(lookup_err)
+            continue
+
+        if not open_prs:
+            summary["skipped"].append(
+                {
+                    "workspace_id": ws_id,
+                    "label": label,
+                    "ticket": ticket,
+                    "reason": "no_open_engine_pr",
+                }
+            )
+            continue
+
+        chosen: Optional[dict[str, Any]]
+        if len(open_prs) == 1:
+            chosen = open_prs[0]
+        else:
+            chosen = _disambiguate_pr(ws_id, open_prs, timeout=timeout, runner=runner)
+            if chosen is None:
+                summary["skipped"].append(
+                    {
+                        "workspace_id": ws_id,
+                        "label": label,
+                        "ticket": ticket,
+                        "reason": "multiple_open_engine_prs",
+                        "candidate_prs": [pr["number"] for pr in open_prs],
+                    }
+                )
+                continue
+
+        pr_number = chosen["number"]
+        new_label = f"{ticket}-pr-{pr_number}"
+        if not dry_run:
+            try:
+                ren_proc = _run_cmd(
+                    ["herdr", "workspace", "rename", ws_id, new_label],
+                    timeout=timeout,
+                    runner=runner,
+                )
+            except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+                summary["errors"].append(
+                    f"herdr workspace rename failed for {ws_id} ({label} -> {new_label}): {exc}"
+                )
+                continue
+            if ren_proc.returncode != 0:
+                summary["errors"].append(
+                    f"herdr workspace rename failed for {ws_id} ({label} -> {new_label}): {_cmd_detail(ren_proc)}"
+                )
+                continue
+
+        summary["renamed"].append(
+            {
+                "workspace_id": ws_id,
+                "old_label": label,
+                "new_label": new_label,
+                "pr_number": pr_number,
+                "pr_url": chosen.get("url") or "",
+            }
+        )
+
+    if summary["errors"]:
+        summary["ok"] = False
+        return summary, 1
+    return summary, 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Rename Herdr CBRD-xxxxx workspaces to CBRD-xxxxx-pr-yyyy when an open engine PR exists."
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Compute and report planned renames without calling herdr workspace rename.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print a single structured JSON summary to stdout.",
+    )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Pass --refresh to cubrid-xref instead of --ttl.",
+    )
+    parser.add_argument(
+        "--ttl",
+        type=float,
+        default=0.25,
+        help="Cache TTL in hours passed to cubrid-xref (default: 0.25).",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=20.0,
+        help="Subprocess timeout in seconds for herdr, cubrid-xref, and git (default: 20.0).",
+    )
+    parser.add_argument(
+        "--ignore-no-session",
+        action="store_true",
+        help="Exit 0 cleanly if no Herdr session/server is reachable.",
+    )
+    parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress skipped/unchanged lines in text output.",
+    )
+    return parser
+
+
+def _print_text_summary(summary: dict[str, Any], *, quiet: bool) -> None:
+    prefix = "[dry-run] " if summary.get("dry_run") else ""
+    for item in summary.get("renamed", []):
+        print(
+            f"{prefix}{item['workspace_id']}: {item['old_label']} -> {item['new_label']} (#{item['pr_number']})"
+        )
+    if not quiet:
+        if summary.get("ok", True) and not summary.get("herdr_available", True):
+            print("skip: no active Herdr session")
+        for item in summary.get("skipped", []):
+            extra = ""
+            if "candidate_prs" in item:
+                joined = ", ".join(f"#{n}" for n in item["candidate_prs"])
+                extra = f" ({joined})"
+            print(f"skip {item['workspace_id']} ({item['label']}): {item['reason']}{extra}")
+    for err in summary.get("errors", []):
+        print(f"error: {err}", file=sys.stderr)
+
+
+def main(
+    argv: Optional[Sequence[str]] = None,
+    *,
+    cache_dir: Optional[Path] = None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> int:
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    lock_root = cache_dir if cache_dir is not None else default_cache_dir()
+    lock_file = lock_root / "herdr-sync-cbrd-pr-names.lock"
+    lock_handle = acquire_lock(lock_file)
+    if lock_handle is None:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "dry_run": args.dry_run,
+                        "herdr_available": True,
+                        "skipped_lock": True,
+                        "scanned": 0,
+                        "renamed": [],
+                        "skipped": [],
+                        "errors": [],
+                    }
+                )
+            )
+        return 0
+
+    try:
+        summary, exit_code = sync_workspaces(
+            dry_run=args.dry_run,
+            refresh=args.refresh,
+            ttl=args.ttl,
+            timeout=args.timeout,
+            ignore_no_session=args.ignore_no_session,
+            runner=runner,
+        )
+    finally:
+        lock_handle.close()
+
+    if args.json:
+        print(json.dumps(summary))
+    else:
+        _print_text_summary(summary, quiet=args.quiet)
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
