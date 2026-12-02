@@ -53,6 +53,12 @@ command = "$HOME/.local/bin/herdr-move-workspace down"
 description = "move workspace down"
 
 [[keys.command]]
+key = "prefix+s"
+type = "shell"
+command = '"$HOME/.local/bin/herdr-sort-workspaces" --quiet'
+description = "sort workspaces (commander top, CBRD bottom)"
+
+[[keys.command]]
 key = "prefix+y"
 type = "popup"
 command = '"$HOME/.local/bin/herdr-location" --popup'
