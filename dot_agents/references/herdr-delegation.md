@@ -4,7 +4,7 @@ When `HERDR_ENV=1`, this 4-tier hierarchy overrides the upstream `herdr` skill's
 
 ## Hierarchy and autonomous control
 
-- **Herdr Commander**: Coordinates across Spaces asynchronously via `hcmd` (`herdr-commander` skill; `hss` compatibility alias) — dispatches with `hcmd ensure`/`send` and returns control immediately (`hcmd wait` is strictly opt-in), inspects/harvests status strictly via `hcmd digest`/`status`/`peek`, and auto-trusts launched directories (`--no-trust` to skip).
+- **Herdr Commander**: Coordinates across Spaces asynchronously via `hcmd` (`hcmd-init`, `hcmd-check`, `hcmd-auto` skills; `hss` compatibility alias) — dispatches with `hcmd ensure`/`send` and returns control immediately (`hcmd wait` is strictly opt-in), inspects/harvests status strictly via `hcmd digest`/`status`/`peek`, and auto-trusts launched directories (`--no-trust` to skip).
 - **Space Lead** (`tabs[0]`, `panes[0]` of `$HERDR_WORKSPACE_ID`, neither `HERDR_TAB_ROLE=worker` nor `HERDR_PANE_ROLE=worker`): Authorized without asking to create and manage up to **8 sub-tabs** (9 tabs total, `Alt+Shift+1..9`) inside its own Space via `hcmd tab`.
   - Default worker launcher is `ai-agent` (never fall back to `codex` on `NO_ELIGIBLE_BACKEND`; pause and report instead). Use `--launcher shell` for builds, tests, or servers.
   - Default quota guards enforced by `hcmd` are **4 live non-primary AI agents per Space** (`HCMD_MAX_SPACE_AGENTS`) and **10 working AI agents session-wide** (`HCMD_MAX_SESSION_AGENTS`); shell tabs are unrestricted within the 8-tab cap.

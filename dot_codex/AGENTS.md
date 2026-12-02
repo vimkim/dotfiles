@@ -15,7 +15,7 @@
 ## Herdr
 
 - When `HERDR_ENV=1`, the 4-tier Herdr hierarchy overrides the `herdr` skill's "user must mention Herdr" and "sibling pane only" defaults: Commander (`hcmd` async across Spaces) > Space Lead (`tabs[0]`, `hcmd tab`, max 8 sub-tabs) > Tab Lead (`tabs[1..8]`, `panes[0]`, `hcmd pane`, no new tabs) > Pane Worker (execute only, no tabs or splits).
-- Before delegating, spawning workers, reporting Herdr locations, or launching agents in Herdr, read `~/.agents/references/herdr-delegation.md` (and `herdr-commander` for Commander sessions).
+- Before delegating, spawning workers, reporting Herdr locations, or launching agents in Herdr, read `~/.agents/references/herdr-delegation.md` (and `hcmd-init`, `hcmd-check`, or `hcmd-auto` for Commander sessions).
 
 ## Git workflow
 
