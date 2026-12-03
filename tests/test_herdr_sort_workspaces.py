@@ -146,8 +146,8 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
             [
                 ("w3", "Herdr Commander"),
                 ("w6", "herdr-commander"),
-                ("w2", "my-cubrid-schedule"),
                 ("w5", "develop"),
+                ("w2", "my-cubrid-schedule"),
                 ("w4", "CBRD-9999"),
                 ("w7", "CBRD-10000"),
                 ("w1", "CBRD-28051"),
@@ -197,6 +197,35 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
                 ("w2", "CBRD-26659"),
             ],
         )
+
+    def test_general_bucket_sorts_by_natural_name(self) -> None:
+        workspaces = [
+            {"workspace_id": "w1", "label": "review-pr-10000"},
+            {"workspace_id": "w2", "label": "chezmoi"},
+            {"workspace_id": "w3", "label": "CBRD-28051"},
+            {"workspace_id": "w4", "label": "review-pr-9999"},
+            {"workspace_id": "w5", "label": "Cubrid-tc-health"},
+            {"workspace_id": "w6", "label": "chezmoi"},
+            {"workspace_id": "w7", "label": "herdr-commander"},
+            {"workspace_id": "w8", "label": "cubrid-dev2-pr-calendar"},
+        ]
+        expected_general = [
+            ("w2", "chezmoi"),
+            ("w6", "chezmoi"),
+            ("w8", "cubrid-dev2-pr-calendar"),
+            ("w5", "Cubrid-tc-health"),
+            ("w4", "review-pr-9999"),
+            ("w1", "review-pr-10000"),
+        ]
+
+        for args in ([], ["--desc"]):
+            with self.subTest(args=args):
+                proc, server = self.run_cli(workspaces, args)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(
+                    [(ws["workspace_id"], ws["label"]) for ws in server.workspaces],
+                    [("w7", "herdr-commander"), *expected_general, ("w3", "CBRD-28051")],
+                )
 
     def test_pr_workspaces_are_not_renamed_and_sort_in_general_bucket(self) -> None:
         workspaces = [
@@ -295,7 +324,11 @@ class HerdrSortWorkspacesTest(unittest.TestCase):
         mod = load_module()
         self.assertEqual(
             mod.workspace_sort_key("", 3, descending=False),
-            (1, 0, 0, "", 3),
+            (1, 0, 0, ("",), 3),
+        )
+        self.assertEqual(
+            mod.workspace_sort_key(" Review-PR-8844 ", 4, descending=True),
+            (1, 0, 0, ("review-pr-", 8844, ""), 4),
         )
         self.assertEqual(
             mod.workspace_sort_key("CBRD-28051", 1, descending=False),

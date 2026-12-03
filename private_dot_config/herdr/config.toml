@@ -56,7 +56,7 @@ description = "move workspace down"
 key = "prefix+s"
 type = "shell"
 command = '"$HOME/.local/bin/herdr-sort-workspaces" --quiet'
-description = "sort workspaces (commander top, CBRD bottom)"
+description = "sort workspaces (commander top, others by name, CBRD bottom)"
 
 [[keys.command]]
 key = "prefix+y"

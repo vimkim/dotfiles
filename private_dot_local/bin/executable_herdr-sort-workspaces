@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Sort Herdr workspaces (herdr-commander top, general middle, CBRD-* bottom)."""
+"""Sort Herdr workspaces (herdr-commander top, general by name middle, CBRD-* bottom)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 COMMANDER_LABEL_RE = re.compile(r"^herdr[-_\s]+commander$", re.IGNORECASE)
 CBRD_LABEL_RE = re.compile(r"^CBRD-(\d+)(.*)$", re.IGNORECASE)
+DIGIT_RUN_RE = re.compile(r"(\d+)")
 
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 SOCKET_TIMEOUT_SECONDS = 5.0
@@ -97,8 +98,22 @@ def resolve_socket_path(explicit_socket: Optional[str]) -> Path:
     return fallback
 
 
-def workspace_sort_key(label: str, orig_idx: int, *, descending: bool) -> tuple[int, int, int, str, int]:
-    """Compute stable sort key: commander (0) < general (1) < CBRD-* (2)."""
+def natural_key(text: str) -> tuple[Any, ...]:
+    """Case-insensitive key that compares digit runs numerically (pr-9 < pr-10).
+
+    re.split with a capture group alternates str, int, str, ..., so equal
+    positions always hold equal types and tuple comparison never mixes them.
+    """
+    parts = DIGIT_RUN_RE.split(text.casefold())
+    return tuple(int(part) if index % 2 else part for index, part in enumerate(parts))
+
+
+def workspace_sort_key(label: str, orig_idx: int, *, descending: bool) -> tuple[Any, ...]:
+    """Compute stable sort key: commander (0) < general (1) < CBRD-* (2).
+
+    General workspaces sort by natural name order; --desc affects only CBRD-*.
+    Ties keep their original relative order.
+    """
     stripped = label.strip()
     if COMMANDER_LABEL_RE.fullmatch(stripped):
         return (0, 0, 0, "", orig_idx)
@@ -111,7 +126,7 @@ def workspace_sort_key(label: str, orig_idx: int, *, descending: bool) -> tuple[
         num_key = -issue_num if descending else issue_num
         return (2, num_key, has_suffix, suffix_norm, orig_idx)
 
-    return (1, 0, 0, "", orig_idx)
+    return (1, 0, 0, natural_key(stripped), orig_idx)
 
 
 def plan_moves(current_ids: list[str], target_ids: list[str]) -> list[tuple[int, int, str]]:
@@ -134,7 +149,7 @@ def sort_workspaces(
     dry_run: bool = False,
     descending: bool = False,
 ) -> dict[str, Any]:
-    """Sort workspaces (herdr-commander top, general middle, CBRD-* bottom)."""
+    """Sort workspaces (herdr-commander top, general by name middle, CBRD-* bottom)."""
     snapshot_result = client.request("session.snapshot", {})
     snapshot = snapshot_result.get("snapshot")
     raw_workspaces = snapshot.get("workspaces") if isinstance(snapshot, dict) else None
