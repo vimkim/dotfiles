@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+
+"""Fuzzy-find executables on PATH with fzf and print their full paths.
+
+Usage:
+    which-find [QUERY]            pick interactively (Tab marks several)
+    which-find -f QUERY           print every match, no UI
+    which-find -r QUERY           print symlink-resolved paths
+    which-find -p QUERY           match against the path as well as the name
+
+Every PATH entry is listed, shadowed duplicates included; the copy the shell
+would run is unmarked and later copies carry "shadowed". Aliases, functions and
+builtins are out of scope: they live in the calling shell, not on disk.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from typing import Iterator, NamedTuple, Optional
+
+PREVIEW_BYTES = 16 * 1024
+PREVIEW_LINES = 80
+SHADOWED = "shadowed"
+
+
+class Entry(NamedTuple):
+    name: str
+    path: str
+    shadowed: bool
+
+
+def path_dirs(path_value: str) -> list[str]:
+    """Return PATH directories in order, without empties or repeated real dirs."""
+    seen: set[str] = set()
+    dirs: list[str] = []
+    for raw in path_value.split(os.pathsep):
+        if not raw:
+            continue
+        try:
+            real = os.path.realpath(raw)
+        except OSError:
+            continue
+        if real in seen or not os.path.isdir(real):
+            continue
+        seen.add(real)
+        dirs.append(raw)
+    return dirs
+
+
+def is_executable_file(path: str) -> bool:
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def collect_executables(path_value: str) -> Iterator[Entry]:
+    """Yield PATH executables in lookup order; repeats of a name are shadowed."""
+    found: set[str] = set()
+    for directory in path_dirs(path_value):
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for name in names:
+            if "\t" in name or "\n" in name:
+                continue
+            full = os.path.join(directory, name)
+            if not is_executable_file(full):
+                continue
+            yield Entry(name, full, name in found)
+            found.add(name)
+
+
+def format_line(entry: Entry) -> str:
+    return "\t".join((entry.name, entry.path, SHADOWED if entry.shadowed else ""))
+
+
+def preview(path: str) -> str:
+    """Describe one executable for the fzf preview pane."""
+    lines = [path]
+    real = os.path.realpath(path)
+    if real != path:
+        lines.append(f"-> {real}")
+    if shutil.which("file"):
+        result = subprocess.run(
+            ["file", "-bL", "--", path], capture_output=True, text=True, check=False
+        )
+        if result.stdout.strip():
+            lines.append(result.stdout.strip())
+    lines.append("")
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(PREVIEW_BYTES)
+    except OSError as exc:
+        lines.append(f"(unreadable: {exc.strerror})")
+        return "\n".join(lines)
+    if b"\0" in head:
+        lines.append("(binary)")
+    else:
+        text = head.decode("utf-8", errors="replace").splitlines()
+        lines.extend(text[:PREVIEW_LINES])
+    return "\n".join(lines)
+
+
+def fzf_command(args: argparse.Namespace, script: str) -> list[str]:
+    command = [
+        "fzf",
+        "--delimiter=\t",
+        "--with-nth=1,2,3",
+        "--tabstop=4",
+    ]
+    if not args.match_path:
+        command.append("--nth=1")
+    if args.filter:
+        command += ["--filter", args.query or ""]
+        return command
+    preview_cmd = " ".join(
+        [quote(sys.executable), quote(script), "--preview", "{2}"]
+    )
+    command += [
+        "--multi",
+        "--query",
+        args.query or "",
+        "--prompt=which-find> ",
+        "--header=Tab: mark  Enter: print path(s)",
+        "--with-shell=sh -c",
+        f"--preview={preview_cmd}",
+        "--preview-window=right,55%,wrap",
+    ]
+    return command
+
+
+def quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def output_paths(selected: str, resolve: bool) -> list[str]:
+    paths = []
+    for line in selected.splitlines():
+        fields = line.split("\t")
+        if len(fields) < 2:
+            continue
+        path = fields[1]
+        paths.append(os.path.realpath(path) if resolve else path)
+    return paths
+
+
+def parse_args(argv: Optional[list[str]]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="which-find",
+        description="Fuzzy-find executables on PATH and print their full paths.",
+    )
+    parser.add_argument("query", nargs="*", help="initial fzf query")
+    parser.add_argument(
+        "-f", "--filter", action="store_true",
+        help="print every match without opening fzf",
+    )
+    parser.add_argument(
+        "-r", "--resolve", action="store_true",
+        help="print symlink-resolved paths",
+    )
+    parser.add_argument(
+        "-p", "--match-path", action="store_true",
+        help="match against the directory too, not only the name",
+    )
+    parser.add_argument("--preview", metavar="PATH", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    args.query = " ".join(args.query)
+    return args
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = parse_args(argv)
+    if args.preview is not None:
+        print(preview(args.preview))
+        return 0
+    if shutil.which("fzf") is None:
+        print("which-find: fzf not found on PATH", file=sys.stderr)
+        return 127
+
+    listing = "".join(
+        format_line(entry) + "\n"
+        for entry in collect_executables(os.environ.get("PATH", ""))
+    )
+    script = os.path.realpath(__file__)
+    result = subprocess.run(
+        fzf_command(args, script),
+        input=listing,
+        stdout=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    # fzf: 0 = selection, 1 = no match, 130 = cancelled.
+    if result.returncode != 0:
+        return result.returncode
+    for path in output_paths(result.stdout, args.resolve):
+        print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        sys.exit(0)
