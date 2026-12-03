@@ -21,6 +21,7 @@
 
 - Preserve unrelated changes in every checkout. When starting on `main`, `develop`, or `feature/*`, work in a sibling task worktree on a separate topic branch and commit meaningful changes locally before review.
 - **Tier 1** (personal solo repos and any repo declaring Tier 1 in its local `AGENTS.md`) authorizes local rebase, `git merge --ff-only`, pushing the merged destination branch to its configured remote, and worktree/branch cleanup once checks pass. **Tier 2** (shared/upstream repos such as `CUBRID/*`), force-pushes, external posts, remote branch deletions, and unauthorized deployments require explicit approval.
+- Never edit in a shared destination checkout such as the primary `main` of `my-cubrid-docs`. Parallel agents land Tier 1 work one at a time with `git-tier1-land` from their task worktree (a locked fetch, rebase, `ff-only` merge, push, and retry). Pushing Tier 1 documents does not authorize posting to GitHub.
 - Before integrating, resolving conflicts, squashing, pushing, or cleaning up worktrees/branches, read `~/.agents/references/git-workflow.md`.
 
 ## Task context

@@ -6,7 +6,7 @@ Preserve unrelated source and deployed changes; edit sources only.
 ## Workflow
 
 1. Map affected sources to absolute deployed targets and inspect both. Review each target with `chezmoi --source <absolute-task-checkout> diff -- <absolute-target>` and run focused checks.
-2. Commit task changes, then integrate using the Tier 1 Git workflow in `dot_codex/AGENTS.md` (rebase onto the destination branch, `git merge --ff-only`, and push the merged destination branch when a remote is configured).
+2. Commit task changes, then integrate using the Tier 1 Git workflow in `dot_codex/AGENTS.md`: from the task worktree, run `git-tier1-land --no-pull` (it serializes the rebase onto the destination branch, `git merge --ff-only`, and the push to the configured remote with concurrent agents).
 3. After merging into the configured source checkout, run `chezmoi-apply-unmodified` once for all managed files and symlinks. Tier 1 integration authorizes this deployment. See [helper usage and fallback](docs/chezmoi-apply-unmodified.md).
 4. Verify affected targets with `chezmoi diff -- <absolute-target>`; an empty diff confirms deployment. Preserve and report helper skips and their remaining differences. Report command failures as blockers.
 5. Complete Git cleanup (remove the merged task worktree and delete the local topic branch). Report the checkout, branch, commit, push, checks, applied and skipped targets, and remaining dirt or blockers. Completion requires every affected target verified or explicitly skipped and reported, plus push (when a remote is configured) and cleanup.

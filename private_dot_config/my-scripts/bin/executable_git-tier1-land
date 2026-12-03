@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""Land a Tier 1 task branch on its destination branch, one integration at a time.
+
+Run it from the task worktree after the task commits are reviewed. The whole
+critical section runs under an exclusive lock in the repository's common Git
+directory, so parallel agents (for example several Herdr Spaces) that share a
+destination checkout integrate and push in turn:
+
+  fetch the remote -> fast-forward the local destination to it -> rebase the
+  task branch -> check the incoming paths and run --check -> push the rebased
+  commit to the remote destination (no force) -> fast-forward the local
+  destination checkout.
+
+A push rejected because the remote advanced is retried from the fetch. Every
+other failure stops with the destination unchanged and exit status 1.
+"""
+import argparse
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+PROG = 'git-tier1-land'
+LOCK_NAME = 'tier1-land.lock'
+
+
+class Blocked(Exception):
+    """The landing cannot continue safely; nothing more is changed."""
+
+
+def log(message):
+    print(f'{PROG}: {message}', file=sys.stderr, flush=True)
+
+
+def git(cwd, *args, check=True):
+    result = subprocess.run(['git', '-C', str(cwd), *args],
+                            capture_output=True, text=True)
+    if check and result.returncode != 0:
+        raise Blocked(f"git {' '.join(args)} failed in {cwd}:\n"
+                      f'{result.stderr.strip() or result.stdout.strip()}')
+    return result
+
+
+def out(cwd, *args):
+    return git(cwd, *args).stdout.strip()
+
+
+def is_ancestor(cwd, older, newer):
+    return git(cwd, 'merge-base', '--is-ancestor', older, newer,
+               check=False).returncode == 0
+
+
+def worktree_for_branch(cwd, branch):
+    path = None
+    for line in out(cwd, 'worktree', 'list', '--porcelain').splitlines():
+        if line.startswith('worktree '):
+            path = line[len('worktree '):]
+        elif line == f'branch refs/heads/{branch}':
+            return Path(path)
+    return None
+
+
+def tracked_changes(cwd):
+    return out(cwd, 'status', '--porcelain', '--untracked-files=no')
+
+
+def operation_in_progress(cwd):
+    for name in ('MERGE_HEAD', 'rebase-merge', 'rebase-apply',
+                 'CHERRY_PICK_HEAD', 'REVERT_HEAD'):
+        path = Path(out(cwd, 'rev-parse', '--path-format=absolute',
+                        '--git-path', name))
+        if path.exists():
+            return name
+    return None
+
+
+def incoming_paths(cwd, dest_rev, task_rev):
+    return out(cwd, 'diff', '--name-status', f'{dest_rev}...{task_rev}')
+
+
+def acquire_lock(lock_path, timeout, owner):
+    handle = open(lock_path, 'a+')
+    deadline = time.monotonic() + timeout
+    announced = False
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if not announced:
+                handle.seek(0)
+                holder = handle.read().strip() or 'unknown holder'
+                log(f'waiting for {lock_path} (held by: {holder})')
+                announced = True
+            if time.monotonic() >= deadline:
+                handle.close()
+                raise Blocked(f'timed out after {timeout}s waiting for {lock_path}')
+            time.sleep(1)
+    handle.seek(0)
+    handle.truncate()
+    handle.write(owner + '\n')
+    handle.flush()
+    return handle
+
+
+def release_lock(handle):
+    handle.seek(0)
+    handle.truncate()
+    handle.flush()
+    fcntl.flock(handle, fcntl.LOCK_UN)
+    handle.close()
+
+
+def fast_forward_dest(task_wt, dest_wt, dest, target):
+    if dest_wt is not None:
+        git(dest_wt, 'merge', '--ff-only', '--quiet', target)
+    else:
+        git(task_wt, 'fetch', '--quiet', '.', f'{target}:refs/heads/{dest}')
+
+
+class Lander:
+    def __init__(self, args):
+        self.args = args
+        self.task_wt = Path(out(args.C, 'rev-parse', '--show-toplevel'))
+        branch = git(self.task_wt, 'symbolic-ref', '--quiet', '--short', 'HEAD',
+                     check=False)
+        if branch.returncode != 0:
+            raise Blocked('the task worktree has a detached HEAD; check out the task branch')
+        self.task = branch.stdout.strip()
+        self.dest = args.dest
+        if self.task == self.dest:
+            raise Blocked(f'run from a task worktree, not from {self.dest} itself')
+        git(self.task_wt, 'rev-parse', '--verify', '--quiet', f'refs/heads/{self.dest}')
+        self.common_dir = Path(out(self.task_wt, 'rev-parse', '--path-format=absolute',
+                                   '--git-common-dir'))
+        self.dest_wt = worktree_for_branch(self.task_wt, self.dest)
+        if args.no_push:
+            self.remote = None
+        else:
+            self.remote = args.remote or git(
+                self.task_wt, 'config', f'branch.{self.dest}.remote',
+                check=False).stdout.strip() or None
+        self.original_task = out(self.task_wt, 'rev-parse', 'HEAD')
+        self.result = {'task_branch': self.task, 'task_worktree': str(self.task_wt),
+                       'destination': self.dest,
+                       'destination_checkout': str(self.dest_wt) if self.dest_wt else None,
+                       'remote': self.remote, 'original_task_commit': self.original_task,
+                       'pushed': False, 'attempts': 0}
+
+    def check_checkouts(self):
+        if tracked_changes(self.task_wt):
+            raise Blocked(f'the task worktree {self.task_wt} has uncommitted tracked changes')
+        if self.dest_wt is None:
+            return
+        branch = git(self.dest_wt, 'symbolic-ref', '--quiet', '--short', 'HEAD',
+                     check=False).stdout.strip()
+        if branch != self.dest:
+            raise Blocked(f'{self.dest_wt} is on {branch or "a detached HEAD"}, not {self.dest}')
+        changes = tracked_changes(self.dest_wt)
+        if changes:
+            raise Blocked(f'the destination checkout {self.dest_wt} has tracked changes; '
+                          f'nobody may edit {self.dest} there directly:\n{changes}')
+        busy = operation_in_progress(self.dest_wt)
+        if busy:
+            raise Blocked(f'the destination checkout {self.dest_wt} has {busy} in progress')
+
+    def sync_dest_with_remote(self):
+        dest_rev = out(self.task_wt, 'rev-parse', f'refs/heads/{self.dest}')
+        if self.remote is None:
+            return dest_rev
+        git(self.task_wt, 'fetch', '--quiet', self.remote)
+        tracking = f'refs/remotes/{self.remote}/{self.dest}'
+        remote_rev = git(self.task_wt, 'rev-parse', '--verify', '--quiet', tracking,
+                         check=False).stdout.strip()
+        if not remote_rev:
+            raise Blocked(f'{tracking} does not exist after fetching {self.remote}')
+        if remote_rev == dest_rev:
+            return dest_rev
+        if is_ancestor(self.task_wt, dest_rev, remote_rev):
+            if self.args.no_pull:
+                raise Blocked(f'{self.remote}/{self.dest} is ahead of local {self.dest} and '
+                              '--no-pull forbids taking those commits; ask the user')
+            log(f'fast-forwarding local {self.dest} to {self.remote}/{self.dest} '
+                f'({remote_rev[:12]})')
+            fast_forward_dest(self.task_wt, self.dest_wt, self.dest, remote_rev)
+            return remote_rev
+        outgoing = out(self.task_wt, 'log', '--oneline', f'{remote_rev}..{dest_rev}')
+        if is_ancestor(self.task_wt, remote_rev, dest_rev):
+            if not self.args.allow_outgoing:
+                raise Blocked(f'local {self.dest} has commits that {self.remote} lacks; '
+                              'review them, then rerun with --allow-outgoing to push them '
+                              f'with this task:\n{outgoing}')
+            return dest_rev
+        raise Blocked(f'local {self.dest} and {self.remote}/{self.dest} have diverged; '
+                      f'never pull-merge or force-push, ask the user:\n{outgoing}')
+
+    def rebase_task(self, dest_rev, expected_paths):
+        if not is_ancestor(self.task_wt, dest_rev, 'HEAD'):
+            log(f'rebasing {self.task} onto {self.dest} ({dest_rev[:12]})')
+            result = git(self.task_wt, 'rebase', '--quiet', dest_rev, check=False)
+            if result.returncode != 0:
+                git(self.task_wt, 'rebase', '--abort', check=False)
+                raise Blocked(f'rebasing {self.task} onto {self.dest} conflicts; the rebase '
+                              'was aborted. Resolve it in the task worktree and rerun:\n'
+                              f'{result.stderr.strip() or result.stdout.strip()}')
+        paths = incoming_paths(self.task_wt, dest_rev, 'HEAD')
+        if paths != expected_paths:
+            raise Blocked('the incoming paths changed during the rebase; review the task '
+                          f'branch again (it was {self.original_task[:12]} before):\n'
+                          f'before:\n{expected_paths}\nafter:\n{paths}')
+        if self.args.check:
+            log(f'running check: {self.args.check}')
+            check = subprocess.run(self.args.check, shell=True, cwd=self.task_wt)
+            if check.returncode != 0:
+                raise Blocked(f'check failed with exit status {check.returncode}')
+        return out(self.task_wt, 'rev-parse', 'HEAD')
+
+    def push(self, task_rev):
+        result = git(self.task_wt, 'push', '--porcelain', self.remote,
+                     f'{task_rev}:refs/heads/{self.dest}', check=False)
+        if result.returncode == 0:
+            return True
+        git(self.task_wt, 'fetch', '--quiet', self.remote)
+        remote_rev = out(self.task_wt, 'rev-parse', f'refs/remotes/{self.remote}/{self.dest}')
+        if not is_ancestor(self.task_wt, remote_rev, task_rev):
+            log(f'{self.remote}/{self.dest} advanced to {remote_rev[:12]} during the push; '
+                'retrying')
+            return False
+        raise Blocked(f'pushing to {self.remote} {self.dest} failed:\n'
+                      f'{result.stderr.strip() or result.stdout.strip()}')
+
+    def land(self):
+        self.check_checkouts()
+        expected_paths = incoming_paths(self.task_wt, self.dest, 'HEAD')
+        if not expected_paths:
+            raise Blocked(f'{self.task} has no changes relative to {self.dest}')
+        lock_path = self.common_dir / LOCK_NAME
+        owner = json.dumps({'pid': os.getpid(), 'task_branch': self.task,
+                            'worktree': str(self.task_wt),
+                            'since': time.strftime('%Y-%m-%dT%H:%M:%S%z')})
+        handle = acquire_lock(lock_path, self.args.lock_timeout, owner)
+        try:
+            for attempt in range(1, self.args.retries + 2):
+                self.result['attempts'] = attempt
+                self.check_checkouts()
+                dest_rev = self.sync_dest_with_remote()
+                if self.args.dry_run:
+                    self.result['incoming'] = expected_paths.splitlines()
+                    self.result['would_rebase'] = not is_ancestor(self.task_wt, dest_rev, 'HEAD')
+                    self.result['destination_commit'] = dest_rev
+                    return
+                task_rev = self.rebase_task(dest_rev, expected_paths)
+                if self.remote is not None:
+                    if not self.push(task_rev):
+                        continue
+                    self.result['pushed'] = True
+                try:
+                    fast_forward_dest(self.task_wt, self.dest_wt, self.dest, task_rev)
+                except Blocked as error:
+                    if self.result['pushed']:
+                        raise Blocked(f'{self.remote}/{self.dest} now has {task_rev[:12]} but '
+                                      f'local {self.dest} was not fast-forwarded: {error}')
+                    raise
+                self.result['landed_commit'] = task_rev
+                return
+            raise Blocked(f'{self.remote}/{self.dest} kept advancing; gave up after '
+                          f'{self.args.retries + 1} attempts')
+        finally:
+            release_lock(handle)
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(
+        prog=PROG, description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('-C', metavar='PATH', default='.',
+                        help='task worktree (default: current directory)')
+    parser.add_argument('--dest', default='main', help='destination branch (default: main)')
+    parser.add_argument('--remote', help='remote to push to (default: the destination '
+                        "branch's configured remote; none means no push)")
+    parser.add_argument('--no-push', action='store_true',
+                        help='fast-forward the local destination only')
+    parser.add_argument('--no-pull', action='store_true',
+                        help='stop instead of taking commits the remote has and local '
+                        'destination lacks')
+    parser.add_argument('--allow-outgoing', action='store_true',
+                        help='push reviewed local destination commits the remote lacks')
+    parser.add_argument('--check', metavar='CMD',
+                        help='shell command run in the task worktree after each rebase')
+    parser.add_argument('--lock-timeout', type=int, default=900, metavar='SECONDS',
+                        help='seconds to wait for another landing (default: 900)')
+    parser.add_argument('--retries', type=int, default=3,
+                        help='retries when the remote advances during a push (default: 3)')
+    parser.add_argument('--dry-run', action='store_true',
+                        help='check, fetch, and report the plan without rebasing, pushing, '
+                        'or merging (the local destination may still fast-forward to the '
+                        'remote)')
+    parser.add_argument('--json', action='store_true', help='print the result as JSON')
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    lander = None
+    try:
+        lander = Lander(args)
+        lander.land()
+    except Blocked as error:
+        log(f'blocked: {error}')
+        if args.json:
+            result = lander.result if lander else {}
+            print(json.dumps({**result, 'status': 'blocked', 'reason': str(error)}, indent=2))
+        return 1
+    result = {**lander.result, 'status': 'dry-run' if args.dry_run else 'landed'}
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif args.dry_run:
+        print(f"dry run: {lander.task} -> {lander.dest} at {result['destination_commit'][:12]}"
+              f"{' (rebase needed)' if result['would_rebase'] else ''}")
+        print('\n'.join(result['incoming']))
+    else:
+        where = f" and pushed to {lander.remote}" if result['pushed'] else ''
+        print(f"landed {result['landed_commit'][:12]} on {lander.dest}{where}")
+        cleanup_from = lander.dest_wt or lander.common_dir
+        print(f'cleanup (from {cleanup_from}): git worktree remove {lander.task_wt} && '
+              f'git branch -d {lander.task}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
