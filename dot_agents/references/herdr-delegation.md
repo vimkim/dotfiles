@@ -5,11 +5,11 @@ When `HERDR_ENV=1`, this 4-tier hierarchy overrides the upstream `herdr` skill's
 ## Hierarchy and autonomous control
 
 - **Herdr Commander**: Coordinates across Spaces asynchronously via `hcmd` (`hcmd-init`, `hcmd-check`, `hcmd-auto` skills; `hss` compatibility alias) — dispatches with `hcmd ensure`/`send` and returns control immediately (`hcmd wait` is strictly opt-in), inspects/harvests status strictly via `hcmd digest`/`status`/`peek`, and auto-trusts launched directories (`--no-trust` to skip).
-- **Space Lead** (`tabs[0]`, `panes[0]` of `$HERDR_WORKSPACE_ID`, neither `HERDR_TAB_ROLE=worker` nor `HERDR_PANE_ROLE=worker`): Authorized without asking to create and manage up to **16 sub-tabs** (17 tabs total; `Alt+Shift+1..9` reaches the first 9) inside its own Space via `hcmd tab`.
+- **Space Lead** (`tabs[0]`, `panes[0]` of `$HERDR_WORKSPACE_ID`, neither `HERDR_TAB_ROLE=worker` nor `HERDR_PANE_ROLE=worker`): Authorized without asking to create and manage sub-tabs inside its own Space via `hcmd tab` (no default sub-tab cap; `Alt+Shift+1..9` reaches the first 9 tabs).
   - Default worker launcher is `ai-agent` (never fall back to `codex` on `NO_ELIGIBLE_BACKEND`; pause and report instead). Use `--launcher shell` for builds, tests, or servers.
-  - Default quota guards enforced by `hcmd` are **8 live non-primary AI agents per Space** (`HCMD_MAX_SPACE_AGENTS`) and **20 working AI agents session-wide** (`HCMD_MAX_SESSION_AGENTS`); shell tabs are unrestricted within the 16-tab cap.
+  - The only default cap enforced by `hcmd` is **50 live AI agents across the whole Herdr session** (`HCMD_MAX_SESSION_AGENTS`; any status, Space Leads included). `hcmd ensure`, `hcmd tab spawn`, and `hcmd pane spawn` refuse a new AI agent at the cap (`SESSION_AGENT_LIMIT_REACHED`), so close finished agents first. Shell launches and reusing a running agent are never capped. Sub-tab, per-Space agent, and worker pane caps are off by default (`HCMD_MAX_SUB_TABS`, `HCMD_MAX_SPACE_AGENTS`, `HCMD_MAX_WORKER_PANES`).
   - Never assume the first tab is `t1`; resolve `tabs[0]` via `hcmd tab` or `session.snapshot`.
-- **Tab Lead** (`tabs[1..16]`, `panes[0]`, not `HERDR_PANE_ROLE=worker`): Authorized without asking to split and manage up to **6 worker panes** (7 panes total; a 2×2 grid, then `hcmd pane spawn` splits the largest pane) inside its own tab via `hcmd pane`. Never create new Herdr tabs.
+- **Tab Lead** (`tabs[1..]`, `panes[0]`, not `HERDR_PANE_ROLE=worker`): Authorized without asking to split and manage worker panes (a 2×2 grid, then `hcmd pane spawn` splits the largest pane) inside its own tab via `hcmd pane`. Never create new Herdr tabs.
 - **Pane Worker** (`panes[1..]` or `HERDR_PANE_ROLE=worker`): Execute assigned work only; never create Herdr tabs or split panes.
 
 ## Context-size management and clean execution
