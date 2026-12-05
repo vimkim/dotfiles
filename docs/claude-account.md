@@ -108,6 +108,19 @@ Concurrent launches share the last selected slot in `round-robin.json` in the
 account state directory. A file lock protects the selection and update. Each
 launch releases the lock before starting Claude.
 
+## Account state files
+
+Slot numbers match account names everywhere. `ai3` stores its token in
+`ai3.json` under the account state directory, caches status-line usage as
+`usage/ai3-<fingerprint>-<window>.json`, and stamps its sessions with
+`CLAUDE_ACCOUNT_SLOT=3`. `ai-login` sessions get `CLAUDE_ACCOUNT_SLOT=login`.
+
+Before 2026-12-05, files and stamps used the account number plus one (`4.json`
+held `ai3`). The first `claude-account` command after the upgrade renames those
+files once under a lock, never overwrites an existing target, and records
+`layout.json`. Sessions started before the upgrade keep the old stamp, so
+`claude-account observe` matches sessions by token fingerprint, not by stamp.
+
 ## Add an account
 
 ```sh

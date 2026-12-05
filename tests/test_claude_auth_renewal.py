@@ -112,7 +112,7 @@ class RenewalTest(unittest.TestCase):
     def test_setup_token_is_estimated_and_uses_the_slot_renewal_command(self):
         directory = self.home / "tokens"
         directory.mkdir()
-        (directory / "1.json").write_text(json.dumps({"token": SECRET, "label": "work",
+        (directory / "ai0.json").write_text(json.dumps({"token": SECRET, "label": "work",
                                                       "added": "2025-11-10"}))
         message, = renewal.token_notices(directory, NOW)
         self.assertIn("ai0 (work)", message)

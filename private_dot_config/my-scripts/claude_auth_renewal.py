@@ -77,10 +77,10 @@ def login_notice(config, home, now):
 def token_notices(directory, now):
     today = dt.datetime.fromtimestamp(now, dt.timezone.utc).date()
     for path in sorted(directory.glob("*.json")):
-        stem = path.stem
-        if not stem.isascii() or not stem.isdigit() or stem.startswith("0"):
+        number = path.stem.removeprefix("ai")
+        if number == path.stem or not number.isascii() or not number.isdigit() or number != str(int(number)):
             continue
-        slot = int(stem) - 1
+        slot = int(number)
         command = f"claude-account add {slot}"
         try:
             account = read_json(path)

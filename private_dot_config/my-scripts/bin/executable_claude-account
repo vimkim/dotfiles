@@ -32,6 +32,10 @@ MANUAL_ONLY = ("login",)
 # another dev2 pair, so it stays restricted like ai1/ai2.
 PERMIT_REQUIRED = ("1", "2", "4")
 PERMIT_DEFAULT_DAYS = 7
+# Internal slot IDs equal the account number (ai3 is slot 3, stored as ai3.json and
+# stamped as CLAUDE_ACCOUNT_SLOT=3). The /login credential uses the LOGIN sentinel.
+LOGIN = -1
+LAYOUT_VERSION = 2
 PERMIT_MAX_DAYS = 30
 SHORTCUTS = {
     "ai": ("run", "login"),
@@ -65,7 +69,48 @@ def accounts_dir() -> Path:
 
 
 def slot_file(slot: int) -> Path:
-    return accounts_dir() / f"{slot}.json"
+    return accounts_dir() / f"ai{slot}.json"
+
+
+def stored_slot(stem: str, prefix: str = "ai") -> int | None:
+    number = stem[len(prefix):] if stem.startswith(prefix) else None
+    if number and number.isascii() and number.isdigit() and number == str(int(number)):
+        return int(number)
+    return None
+
+
+def migrate_layout() -> None:
+    """Rename layout-1 files (N.json held ai(N-1)) to account-numbered names once."""
+    directory = accounts_dir()
+    marker = directory / "layout.json"
+    if not directory.is_dir() or (read_json(marker)[0] or {}).get("version") == LAYOUT_VERSION:
+        return
+    descriptor = os.open(directory / ".layout.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(descriptor, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if (read_json(marker)[0] or {}).get("version") == LAYOUT_VERSION:
+            return
+        # New names never collide with old ones, so each rename is independent and a
+        # crash mid-way resumes on the next run. Never overwrite an existing target.
+        renames = []
+        for path in directory.glob("*.json"):
+            old = stored_slot(path.stem, "")
+            if old is not None and old > 0:
+                renames.append((path, directory / f"ai{old - 1}.json"))
+        for path in (directory / "usage").glob("*.json"):
+            head, sep, rest = path.name.partition("-")
+            old = stored_slot(head, "")
+            if sep and old is not None and old > 0:
+                renames.append((path, path.with_name(f"ai{old - 1}-{rest}")))
+        for source, target in renames:
+            if not target.exists():
+                os.rename(source, target)
+        cursor = directory / "round-robin.json"
+        saved, _ = read_json(cursor)
+        if saved is not None and "account" not in saved:
+            previous = saved.get("slot")
+            write_private_json(cursor, {"account": previous - 1 if type(previous) is int else LOGIN})
+        write_private_json(marker, {"version": LAYOUT_VERSION})
 
 
 def config_dir() -> Path:
@@ -75,16 +120,15 @@ def config_dir() -> Path:
 def parse_slot(text: str) -> int:
     if not text.isascii() or not text.isdigit():
         fail(f"invalid slot {safe(text)!r}", 2)
-    # Keep stored slot IDs stable for token files, running sessions, and usage caches.
-    return int(text) + 1
+    return int(text)
 
 
 def slot_selector(slot: int) -> str:
-    return "login" if slot == 0 else str(slot - 1)
+    return "login" if slot == LOGIN else str(slot)
 
 
 def account_name(slot: int) -> str:
-    return "ai-login" if slot == 0 else f"ai{slot_selector(slot)}"
+    return "ai-login" if slot == LOGIN else f"ai{slot}"
 
 
 def safe(value: str) -> str:
@@ -109,7 +153,7 @@ def valid_token(token) -> bool:
 
 def clean_env() -> dict:
     env = dict(os.environ)
-    for name in (TOKEN_VAR, FINGERPRINT_VAR, *OVERRIDING_VARS):
+    for name in (TOKEN_VAR, SLOT_VAR, FINGERPRINT_VAR, *OVERRIDING_VARS):
         env.pop(name, None)
     if env.get("CLAUDE_CONFIG_DIR") == "":
         env.pop("CLAUDE_CONFIG_DIR")
@@ -118,8 +162,8 @@ def clean_env() -> dict:
 
 def slot_env(slot: int) -> dict:
     env = clean_env()
-    env[SLOT_VAR] = str(slot)
-    if slot == 0:
+    env[SLOT_VAR] = slot_selector(slot)
+    if slot == LOGIN:
         return env
     account, problem = read_json(slot_file(slot))
     if problem == "missing":
@@ -132,7 +176,7 @@ def slot_env(slot: int) -> dict:
 
 
 def run(args: list[str]) -> None:
-    slot = 0
+    slot = LOGIN
     if args and (args[0] == "login" or args[0].isdigit()):
         selector = args.pop(0)
         if selector != "login":
@@ -141,7 +185,7 @@ def run(args: list[str]) -> None:
                "--dangerously-skip-permissions", *args]
     env = slot_env(slot)
     selector = slot_selector(slot)
-    if slot != 0 and selector in PERMIT_REQUIRED and active_permit(selector, time.time()) is None:
+    if slot != LOGIN and selector in PERMIT_REQUIRED and active_permit(selector, time.time()) is None:
         print(
             f"claude-account: warning: {account_name(slot)} is restricted (no active permit). "
             f"Use ai0/ai3 first, or run `claude-account permit {selector}` after getting 7-day permission.",
@@ -236,22 +280,22 @@ def label_metadata(args: list[str]) -> None:
 
 
 def account_slots() -> list[int]:
-    slots = {0, 1, 2, 3}
+    slots = {LOGIN, 0, 1, 2}
     try:
         for path in accounts_dir().iterdir():
-            stem = path.stem
-            if path.suffix == ".json" and stem.isascii() and stem.isdigit() and stem == str(int(stem)) and int(stem) > 0:
-                slots.add(int(stem))
+            slot = stored_slot(path.stem) if path.suffix == ".json" else None
+            if slot is not None:
+                slots.add(slot)
     except FileNotFoundError:
         pass
     return sorted(slots)
 
 
 def load_account(slot: int) -> dict:
-    account = {"slot": slot, "label": "/login" if slot == 0 else f"slot {slot_selector(slot)}",
+    account = {"slot": slot, "label": "/login" if slot == LOGIN else f"slot {slot}",
                "username": None, "identity_source": "unknown", "token": None,
                "state": "missing", "scopes": None, "added": None}
-    if slot == 0:
+    if slot == LOGIN:
         data, problem = read_json(config_dir() / ".credentials.json")
         metadata_dir = config_dir() if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home()
         identity, _ = read_json(metadata_dir / ".claude.json")
@@ -340,7 +384,7 @@ def list_slots() -> None:
     for slot in account_slots():
         account = load_account(slot)
         name = account_name(slot)
-        if slot == 0:
+        if slot == LOGIN:
             print(f"{name}  /login")
         elif account["state"] == "missing":
             print(f"{name}  not configured")
@@ -434,7 +478,7 @@ def account_report(slot: int) -> dict:
     auth = account["state"]
     if auth == "configured":
         auth = "configured; unverified"
-        if slot != 0:
+        if slot != LOGIN:
             observations = cached_usage(slot, fingerprint(account["token"]), time.time())
             for name, observation in observations.items():
                 usage[name] = {"remaining": observation.remaining, "reset": format_epoch(observation.reset),
@@ -505,7 +549,7 @@ def render_reports(reports: list[dict]) -> str:
 
 def status(args: list[str]) -> None:
     if not args or args == ["login"]:
-        slots = [0]
+        slots = [LOGIN]
     elif args == ["--all"]:
         slots = account_slots()
     elif len(args) == 1:
@@ -520,7 +564,7 @@ def fingerprint(token: str) -> str:
 
 
 def observation_file(slot: int, credential: str, window: str) -> Path:
-    return accounts_dir() / "usage" / f"{slot}-{credential}-{window}.json"
+    return accounts_dir() / "usage" / f"ai{slot}-{credential}-{window}.json"
 
 
 def percentage(value) -> bool:
@@ -597,7 +641,7 @@ class AccountUsage:
 def numbered_usage_candidates(now: float) -> list[AccountUsage]:
     candidates = []
     for slot in account_slots():
-        if slot == 0:
+        if slot == LOGIN:
             continue
         identity = Identity.from_account(load_account(slot))
         if identity.credential is None:
@@ -610,7 +654,7 @@ def numbered_usage_candidates(now: float) -> list[AccountUsage]:
 
 
 def usage_candidates() -> list[AccountUsage]:
-    login_usage = account_report(0)["usage"]
+    login_usage = account_report(LOGIN)["usage"]
     now = time.time()
     live = []
     for name in WINDOWS:
@@ -618,11 +662,11 @@ def usage_candidates() -> list[AccountUsage]:
         reset = report_epoch(item["reset"]) if item else None
         live.append(item["remaining"] if item and (reset is None or (epoch(reset) and reset > now)) else None)
     live_at = report_epoch(login_usage["fetched_at"])
-    account = load_account(0)
+    account = load_account(LOGIN)
     unavailable = None
     if account["state"] != "configured" or login_usage["rejected"]:
         unavailable = login_usage["reason"] or account["state"]
-    login_candidate = AccountUsage(0, Identity.from_account(account), tuple(live), "live ai-login", live_at, unavailable)
+    login_candidate = AccountUsage(LOGIN, Identity.from_account(account), tuple(live), "live ai-login", live_at, unavailable)
     candidates = [login_candidate, *numbered_usage_candidates(now)]
     if login_candidate.unavailable:
         return candidates
@@ -676,11 +720,11 @@ def reserve_round_slot(slots: list[int]) -> int:
     with os.fdopen(descriptor, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved, _ = read_json(cursor)
-        previous = (saved or {}).get("slot")
+        previous = (saved or {}).get("account")
         if type(previous) is not int:
-            previous = -1
+            previous = LOGIN
         slot = next((slot for slot in slots if slot > previous), slots[0])
-        write_private_json(cursor, {"slot": slot})
+        write_private_json(cursor, {"account": slot})
     return slot
 
 
@@ -748,26 +792,20 @@ def observed_account() -> tuple[int, str] | None:
     stamped = os.environ.get(SLOT_VAR)
     if token is None:
         credential = os.environ.get(FINGERPRINT_VAR)
-        if not credential:
-            return None
-        try:
-            slot = int(stamped or "")
-        except ValueError:
-            return None
-        if slot <= 0 or str(slot) != stamped:
-            return None
-        account = load_account(slot)
-        if account["state"] == "configured" and fingerprint(account["token"]) == credential:
-            return slot, credential
+    elif valid_token(token):
+        credential = fingerprint(token)
+    else:
         return None
-    if not valid_token(token):
+    if not credential:
         return None
-    slots = [slot for slot in account_slots() if slot > 0]
+    # Match by credential, not by the stamp alone: sessions started before the layout-2
+    # renumbering carry stamps one higher than their account number.
+    slots = [slot for slot in account_slots() if slot != LOGIN]
     slots.sort(key=lambda slot: str(slot) != stamped)
     for slot in slots:
         account = load_account(slot)
-        if account["token"] == token:
-            return slot, fingerprint(token)
+        if account["state"] == "configured" and fingerprint(account["token"]) == credential:
+            return slot, credential
     return None
 
 
@@ -881,6 +919,7 @@ def remove(args: list[str]) -> None:
 def main() -> None:
     shortcut = SHORTCUTS.get(Path(sys.argv[0]).name, ())
     args = [*shortcut, *sys.argv[1:]]
+    migrate_layout()
     commands = {"run": run, "round": run_round, "add": add, "label": label_metadata,
                 "permit": permit_slot, "revoke": revoke_permit, "status": status,
                 "remove": remove, "observe": observe, "usage-snapshot": usage_snapshot}

@@ -31,6 +31,7 @@ import json, os, sys
 with open(os.environ["STUB_LOG"], "a") as handle:
     handle.write(json.dumps({{"name": os.path.basename(sys.argv[0]), "args": sys.argv[1:],
                               "token": os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"),
+                              "slot": os.environ.get("CLAUDE_ACCOUNT_SLOT"),
                               "api": os.environ.get("ANTHROPIC_API_KEY"),
                               "auth": os.environ.get("ANTHROPIC_AUTH_TOKEN")}}) + "\\n")
 """
@@ -57,7 +58,8 @@ class ClaudeAccountTest(unittest.TestCase):
         self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                     "STUB_LOG": str(self.log), "XDG_STATE_HOME": str(self.root / "state"),
                     "CLAUDE_CONFIG_DIR": str(self.config)}
-        for name in ("CLAUDE_ACCOUNTS_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        for name in ("CLAUDE_ACCOUNTS_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+                     "CLAUDE_ACCOUNT_SLOT", "CLAUDE_ACCOUNT_FINGERPRINT"):
             self.env.pop(name, None)
 
     def account(self, *args, stdin="", command="claude-account"):
@@ -83,7 +85,7 @@ class ClaudeAccountTest(unittest.TestCase):
         result = self.account("run", "login", "-c", "two words")
         self.assertEqual(result.returncode, 0, result.stderr)
         settings = str(self.config / "local-settings.json")
-        self.assertEqual(self.calls(), [{"name": "claude", "token": None, "api": None, "auth": None, "args": [
+        self.assertEqual(self.calls(), [{"name": "claude", "token": None, "slot": "login", "api": None, "auth": None, "args": [
             "--settings", settings, "--dangerously-skip-permissions", "-c", "two words"]}])
 
     def test_settings_fall_back_to_home_claude_when_config_dir_is_empty(self):
@@ -97,7 +99,7 @@ class ClaudeAccountTest(unittest.TestCase):
 
     def test_added_slot_passes_its_token_and_stays_private(self):
         self.add_slot(2, "--label", "personal")
-        stored = self.accounts / "3.json"
+        stored = self.accounts / "ai2.json"
         self.assertEqual(stored.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.accounts.stat().st_mode & 0o777, 0o700)
         self.assertEqual(json.loads(stored.read_text())["token"], TOKEN)
@@ -118,14 +120,14 @@ class ClaudeAccountTest(unittest.TestCase):
         self.env["ANTHROPIC_AUTH_TOKEN"] = "inherited"
         result = self.account("add", "2", stdin=TOKEN + "\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls(), [{"name": "claude", "args": ["setup-token"], "token": None, "api": None, "auth": None}])
+        self.assertEqual(self.calls(), [{"name": "claude", "args": ["setup-token"], "token": None, "slot": None, "api": None, "auth": None}])
 
     def test_rejects_bad_slots_and_tokens(self):
         for args in (("add", "login", "--paste"), ("remove", "login"), ("add", "x", "--paste"), ("add", "2", "--bogus")):
             with self.subTest(args=args):
                 self.assertEqual(self.account(*args).returncode, 2)
         self.assertEqual(self.account("add", "2", "--paste", stdin="two words\n").returncode, 1)
-        self.assertFalse((self.accounts / "3.json").exists())
+        self.assertFalse((self.accounts / "ai2.json").exists())
 
     def test_list_shows_slots_without_tokens_and_remove_deletes(self):
         self.add_slot(0, "--label", "personal")
@@ -150,9 +152,9 @@ class ClaudeAccountTest(unittest.TestCase):
 
     def test_inventory_isolates_bad_files_and_preserves_credentials(self):
         self.add_slot(2, "--label", "team\nname", "--username", "team@example.test")
-        (self.accounts / "1.json").write_text("{broken")
+        (self.accounts / "ai0.json").write_text("{broken")
         (self.accounts / "0.json").write_text(json.dumps({"token": TOKEN}))
-        (self.accounts / "5.json").write_text(json.dumps({"token": TOKEN, "added": "bad"}))
+        (self.accounts / "ai4.json").write_text(json.dumps({"token": TOKEN, "added": "bad"}))
         paths = list(self.accounts.iterdir())
         before = {p: hashlib.sha256(p.read_bytes()).digest() for p in paths}
         result = self.account("status", "--all")
@@ -166,7 +168,7 @@ class ClaudeAccountTest(unittest.TestCase):
 
     def test_label_preserves_existing_data_and_private_mode(self):
         self.add_slot(2, "--label", "team")
-        path = self.accounts / "3.json"
+        path = self.accounts / "ai2.json"
         existing = json.loads(path.read_text())
         existing["extra"] = {"keep": True}
         path.write_text(json.dumps(existing))
@@ -181,9 +183,9 @@ class ClaudeAccountTest(unittest.TestCase):
     def test_missing_and_malformed_slot_one_never_launch(self):
         self.assertEqual(self.account("run", "1").returncode, 1)
         self.accounts.mkdir(parents=True)
-        (self.accounts / "2.json").write_text("not json")
+        (self.accounts / "ai1.json").write_text("not json")
         self.assertEqual(self.account("run", "1").returncode, 1)
-        (self.accounts / "2.json").write_text(json.dumps({"token": "bad\x00token"}))
+        (self.accounts / "ai1.json").write_text(json.dumps({"token": "bad\x00token"}))
         self.assertEqual(self.account("run", "1").returncode, 1)
         self.assertEqual(self.calls(), [])
 
@@ -206,21 +208,65 @@ class ClaudeAccountTest(unittest.TestCase):
     def test_executable_shortcuts_forward_arguments_and_select_account(self):
         self.env["CLAUDE_CODE_OAUTH_TOKEN"] = "inherited"
         self.accounts.mkdir(parents=True)
-        for slot in range(1, 11):
-            (self.accounts / f"{slot}.json").write_text(json.dumps({"token": f"{TOKEN}-{slot}"}))
+        for slot in range(10):
+            (self.accounts / f"ai{slot}.json").write_text(json.dumps({"token": f"{TOKEN}-{slot}"}))
         settings = ["--settings", str(self.config / "local-settings.json"), "--dangerously-skip-permissions"]
         args = ["123", "two words", "", "--resume"]
-        for name, slot in [("ai", 0), ("ai-login", 0), *((f"ai{slot - 1}", slot) for slot in range(1, 11))]:
+        for name, slot in [("ai", None), ("ai-login", None), *((f"ai{slot}", slot) for slot in range(10))]:
             with self.subTest(name=name):
                 result = self.account(*args, command=name)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 call = self.calls()[-1]
-                self.assertEqual(call["token"], f"{TOKEN}-{slot}" if slot else None)
+                self.assertEqual(call["token"], f"{TOKEN}-{slot}" if slot is not None else None)
+                self.assertEqual(call["slot"], "login" if slot is None else str(slot))
                 self.assertEqual(call["args"], [*settings, *args])
         result = self.account("-c", command="aip")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls()[-1]["args"], [*settings, "read prompt.md and execute", "-c"])
         self.assertIsNone(self.calls()[-1]["token"])
+
+    def test_layout_one_files_migrate_to_account_numbers_once(self):
+        usage = self.accounts / "usage"
+        usage.mkdir(parents=True)
+        for old in (1, 2, 4):
+            (self.accounts / f"{old}.json").write_text(json.dumps({"token": f"{TOKEN}-{old - 1}"}))
+            (usage / f"{old}-fp-five_hour.json").write_text(json.dumps({"old": old}))
+        (self.accounts / "round-robin.json").write_text(json.dumps({"slot": 4}))
+        (self.accounts / "permits.json").write_text(json.dumps({}))
+        result = self.account("list")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for slot in (0, 1, 3):
+            self.assertEqual(json.loads((self.accounts / f"ai{slot}.json").read_text())["token"], f"{TOKEN}-{slot}")
+            self.assertEqual(json.loads((usage / f"ai{slot}-fp-five_hour.json").read_text()), {"old": slot + 1})
+        self.assertEqual(sorted(p.name for p in self.accounts.glob("[0-9]*.json")), [])
+        self.assertEqual(json.loads((self.accounts / "round-robin.json").read_text()), {"account": 3})
+        self.assertEqual(json.loads((self.accounts / "layout.json").read_text()), {"version": 2})
+        # Once migrated, a file with an old-style name is left alone.
+        (self.accounts / "1.json").write_text(json.dumps({"token": "stray"}))
+        self.assertEqual(self.account("run", "3").returncode, 0)
+        self.assertEqual(self.calls()[-1]["token"], f"{TOKEN}-3")
+        self.assertEqual(self.calls()[-1]["slot"], "3")
+        self.assertTrue((self.accounts / "1.json").exists())
+
+    def test_migration_never_overwrites_an_existing_target(self):
+        self.accounts.mkdir(parents=True)
+        (self.accounts / "1.json").write_text(json.dumps({"token": "old"}))
+        (self.accounts / "ai0.json").write_text(json.dumps({"token": "new"}))
+        self.assertEqual(self.account("list").returncode, 0)
+        self.assertEqual(json.loads((self.accounts / "ai0.json").read_text())["token"], "new")
+        self.assertEqual(json.loads((self.accounts / "1.json").read_text())["token"], "old")
+
+    def test_observe_matches_sessions_stamped_before_renumbering(self):
+        self.accounts.mkdir(parents=True)
+        (self.accounts / "ai3.json").write_text(json.dumps({"token": TOKEN + "-3"}))
+        (self.accounts / "ai4.json").write_text(json.dumps({"token": TOKEN + "-4"}))
+        credential = hashlib.sha256((TOKEN + "-3").encode()).hexdigest()
+        env = {**self.env, "CLAUDE_ACCOUNT_SLOT": "4", "CLAUDE_ACCOUNT_FINGERPRINT": credential}
+        env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+        result = subprocess.run([str(self.bin / "claude-account"), "observe"], env=env,
+                                input=self.usage_input(55, 44), capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(p.name.split("-")[0] for p in (self.accounts / "usage").iterdir()), ["ai3", "ai3"])
 
     def test_status_shortcut_reports_all_accounts(self):
         self.add_slot(2)
@@ -335,9 +381,9 @@ class ClaudeAccountTest(unittest.TestCase):
 
         # ai0 uses its own setup-token, so it remains automatic even with the same email as ai-login.
         self.accounts.mkdir(parents=True, exist_ok=True)
-        (self.accounts / "1.json").write_text(json.dumps({"token": TOKEN, "username": "same@example.test"}))
+        (self.accounts / "ai0.json").write_text(json.dumps({"token": TOKEN, "username": "same@example.test"}))
         credential = hashlib.sha256(TOKEN.encode()).hexdigest()
-        with mock.patch.dict(self.env, {"CLAUDE_ACCOUNT_SLOT": "1", "CLAUDE_ACCOUNT_FINGERPRINT": credential}):
+        with mock.patch.dict(self.env, {"CLAUDE_ACCOUNT_SLOT": "0", "CLAUDE_ACCOUNT_FINGERPRINT": credential}):
             self.env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
             observed = self.account("observe", stdin=self.usage_input(78, 65))
         self.assertEqual(observed.returncode, 0, observed.stderr)
@@ -706,7 +752,7 @@ class UsageTest(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = self.response(payload)
         with mock.patch.object(self.module.urllib.request, "build_opener", return_value=opener):
-            report = self.module.account_report(0)
+            report = self.module.account_report(self.module.LOGIN)
         request = opener.open.call_args.args[0]
         self.assertEqual(request.full_url, "https://api.anthropic.com/api/oauth/usage")
         self.assertEqual(opener.open.call_args.kwargs["timeout"], 5)
@@ -733,7 +779,7 @@ class UsageTest(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = self.response(payload)
         with mock.patch.object(self.module.urllib.request, "build_opener", return_value=opener):
-            report = self.module.account_report(0)
+            report = self.module.account_report(self.module.LOGIN)
         self.assertIsNone(report["usage"]["five_hour"])
         self.assertEqual(report["usage"]["seven_day"]["remaining"], 80)
 
@@ -743,7 +789,7 @@ class UsageTest(unittest.TestCase):
                 opener = mock.Mock()
                 opener.open.side_effect = urllib.error.HTTPError("https://example.test/" + TOKEN, error, TOKEN, {}, io.BytesIO(TOKEN.encode()))
                 with mock.patch.object(self.module.urllib.request, "build_opener", return_value=opener):
-                    report = self.module.account_report(0)
+                    report = self.module.account_report(self.module.LOGIN)
                 output = self.module.render_reports([report])
                 self.assertIn(reason, output)
                 self.assertIn("attempted", output)
@@ -752,33 +798,33 @@ class UsageTest(unittest.TestCase):
         opener = mock.Mock()
         opener.open.side_effect = TimeoutError(TOKEN)
         with mock.patch.object(self.module.urllib.request, "build_opener", return_value=opener):
-            self.assertNotIn(TOKEN, self.module.render_reports([self.module.account_report(0)]))
+            self.assertNotIn(TOKEN, self.module.render_reports([self.module.account_report(self.module.LOGIN)]))
         opener.open.side_effect = None
         opener.open.return_value = self.response(b"")
         opener.open.return_value.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"partial")
         with mock.patch.object(self.module.urllib.request, "build_opener", return_value=opener):
-            report = self.module.account_report(0)
+            report = self.module.account_report(self.module.LOGIN)
         self.assertIn("unavailable", report["usage"]["reason"])
         opener.open.return_value = self.response(b"not json")
         with mock.patch.object(self.module.urllib.request, "build_opener", return_value=opener):
-            report = self.module.account_report(0)
+            report = self.module.account_report(self.module.LOGIN)
         self.assertIn("usage accepted", report["auth"])
         self.assertIsNone(report["usage"]["fetched_at"])
         self.assertIsNone(self.module.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.test"))
 
     def test_token_missing_and_scopeless_rows_never_contact_network(self):
-        (self.accounts / "1.json").write_text(json.dumps({"token": TOKEN, "username": "person@example.test"}))
+        (self.accounts / "ai0.json").write_text(json.dumps({"token": TOKEN, "username": "person@example.test"}))
         self.creds.write_text(json.dumps({"claudeAiOauth": {"accessToken": TOKEN, "scopes": ["user:inference"]}}))
         (self.root / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "wrong@example.test"}}))
         with mock.patch.object(self.module.urllib.request, "build_opener", side_effect=AssertionError("network")):
-            reports = [self.module.account_report(slot) for slot in (0, 1, 2)]
+            reports = [self.module.account_report(slot) for slot in (self.module.LOGIN, 0, 1)]
         self.assertIsNone(reports[0]["username"])
         self.assertEqual(reports[1]["identity_source"], "declared, unverified")
         self.assertIn("profile permission", reports[0]["usage"]["reason"])
         self.assertEqual(reports[2]["auth"], "missing")
 
     def test_round_does_not_fetch_usage_for_the_stored_login(self):
-        (self.accounts / "1.json").write_text(json.dumps({"token": TOKEN + "-1"}))
+        (self.accounts / "ai0.json").write_text(json.dumps({"token": TOKEN + "-1"}))
         with mock.patch.object(self.module, "fetch_usage", side_effect=AssertionError("network")):
             with mock.patch.object(self.module, "run") as launch:
                 self.module.run_round([])
@@ -798,7 +844,7 @@ class UsageTest(unittest.TestCase):
             with self.subTest(config=override):
                 with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": override}):
                     with mock.patch.object(self.module, "fetch_usage", return_value={"accepted": False, "rejected": False}):
-                        report = self.module.account_report(0)
+                        report = self.module.account_report(self.module.LOGIN)
                 self.assertEqual(report["username"], email)
                 self.assertEqual(report["identity_source"], "login cache")
 
