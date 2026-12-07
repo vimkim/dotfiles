@@ -7,11 +7,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MODIFY_MIMEAPPS = ROOT / "private_dot_config/modify_mimeapps.list"
 DESKTOP_TMPL = ROOT / "private_dot_local/private_share/applications/no-browser.desktop.tmpl"
+NO_BROWSER_OPEN = ROOT / "private_dot_local/bin/executable_no-browser-open"
 CHEZMOI = shutil.which("chezmoi")
 XDG_MIME = shutil.which("xdg-mime")
 
@@ -173,7 +175,7 @@ class ChezmoiNoBrowserMimeIntegrationTest(unittest.TestCase):
 
         desktop_text = self.desktop_target.read_text(encoding="utf-8")
         self.assertIn(
-            f"Exec={self.destination}/.local/bin/no-browser %u", desktop_text
+            f"Exec={self.destination}/.local/bin/no-browser-open %u", desktop_text
         )
         self.assertIn(
             "x-scheme-handler/https=no-browser.desktop",
@@ -193,7 +195,7 @@ class ChezmoiNoBrowserMimeIntegrationTest(unittest.TestCase):
 
     @unittest.skipUnless(XDG_MIME, "xdg-mime required")
     def test_xdg_mime_resolves_http_https_and_html_to_no_browser(self) -> None:
-        no_browser_bin = self.destination / ".local/bin/no-browser"
+        no_browser_bin = self.destination / ".local/bin/no-browser-open"
         no_browser_bin.parent.mkdir(parents=True, exist_ok=True)
         no_browser_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         no_browser_bin.chmod(0o755)
@@ -222,6 +224,102 @@ class ChezmoiNoBrowserMimeIntegrationTest(unittest.TestCase):
                     check=True,
                 )
                 self.assertEqual(res.stdout.strip(), "no-browser.desktop")
+
+
+class NoBrowserOpenGuardTest(unittest.TestCase):
+    URL = "https://example.com/guard-test"
+
+    def run_guard(
+        self,
+        environment: dict[str, str],
+        stubs: tuple[str, ...] = ("no-browser", "firefox", "custom-browser", "wslview"),
+        include_system_path: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory(prefix="no-browser-open-") as tmpdir:
+            root = Path(tmpdir)
+            local_bin = root / "local-bin"
+            other_bin = root / "other-bin"
+            local_bin.mkdir()
+            other_bin.mkdir()
+
+            guard_path = local_bin / "no-browser-open"
+            shutil.copy2(NO_BROWSER_OPEN, guard_path)
+            guard_path.chmod(0o755)
+
+            for name in stubs:
+                target_dir = local_bin if name == "no-browser" else other_bin
+                stub = target_dir / name
+                stub.write_text(
+                    textwrap.dedent(
+                        f"""\
+                        #!/bin/sh
+                        printf '{name} %s\\n' "$*"
+                        """
+                    ),
+                    encoding="utf-8",
+                )
+                stub.chmod(0o755)
+
+            path_parts = [str(local_bin), str(other_bin)]
+            if include_system_path:
+                path_parts.extend(["/usr/bin", "/bin"])
+            env = {
+                "PATH": ":".join(path_parts),
+                "HOME": str(root),
+                **environment,
+            }
+            return subprocess.run(
+                [str(guard_path), self.URL],
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+
+    def test_blocks_over_ssh_even_with_local_display(self) -> None:
+        res = self.run_guard(
+            {"SSH_CONNECTION": "1.2.3.4 1 5.6.7.8 22", "DISPLAY": ":0"}
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, f"no-browser {self.URL}\n")
+
+    def test_blocks_forwarded_display_without_ssh_vars(self) -> None:
+        res = self.run_guard({"DISPLAY": "localhost:10.0"})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, f"no-browser {self.URL}\n")
+
+    def test_blocks_headless_without_display_or_wayland(self) -> None:
+        res = self.run_guard({})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, f"no-browser {self.URL}\n")
+
+    def test_local_desktop_uses_custom_browser_from_env(self) -> None:
+        res = self.run_guard({"DISPLAY": ":0", "BROWSER": "custom-browser"})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, f"custom-browser {self.URL}\n")
+
+    def test_local_desktop_skips_guarded_browser_entries_and_launches_firefox(self) -> None:
+        res = self.run_guard(
+            {
+                "DISPLAY": ":0",
+                "BROWSER": "/tmp/no-browser:xdg-open:no-browser-open",
+            }
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, f"firefox {self.URL}\n")
+
+    def test_local_wayland_launches_firefox_without_browser_env(self) -> None:
+        res = self.run_guard({"WAYLAND_DISPLAY": "wayland-0"})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, f"firefox {self.URL}\n")
+
+    def test_local_desktop_falls_back_to_no_browser_when_no_browser_found(self) -> None:
+        res = self.run_guard(
+            {"DISPLAY": ":0"}, stubs=("no-browser",), include_system_path=False
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, f"no-browser {self.URL}\n")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,67 @@
+#!/bin/sh
+# Dispatch HTTP(S)/HTML MIME opens from no-browser.desktop:
+# - Over SSH, forwarded X11, or headless sessions, block via no-browser.
+# - On a local desktop session, launch a real browser directly without
+#   recursing through xdg-open or guarded openers.
+
+case "$0" in
+*/*) no_browser="${0%/*}/no-browser" ;;
+*) no_browser="no-browser" ;;
+esac
+
+if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]; then
+    exec "$no_browser" "$@"
+fi
+
+case "${DISPLAY:-}" in
+?*:*) exec "$no_browser" "$@" ;;
+esac
+
+if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    exec "$no_browser" "$@"
+fi
+
+if [ -n "${BROWSER:-}" ]; then
+    old_ifs=$IFS
+    IFS=:
+    set -f
+    # shellcheck disable=SC2086
+    for candidate in $BROWSER; do
+        IFS=$old_ifs
+        set +f
+        [ -n "$candidate" ] || continue
+        base=${candidate##*/}
+        case "$base" in
+        no-browser | no-browser-open | xdg-open) continue ;;
+        esac
+        if command -v "$candidate" >/dev/null 2>&1; then
+            exec "$candidate" "$@"
+        fi
+    done
+    IFS=$old_ifs
+    set +f
+fi
+
+if [ -n "${WSL_DISTRO_NAME:-}" ] && command -v wslview >/dev/null 2>&1; then
+    exec wslview "$@"
+fi
+
+for browser in \
+    firefox \
+    google-chrome-stable \
+    google-chrome \
+    chromium \
+    chromium-browser \
+    brave \
+    brave-browser \
+    vivaldi \
+    zen-browser \
+    microsoft-edge \
+    epiphany
+do
+    if command -v "$browser" >/dev/null 2>&1; then
+        exec "$browser" "$@"
+    fi
+done
+
+exec "$no_browser" "$@"
