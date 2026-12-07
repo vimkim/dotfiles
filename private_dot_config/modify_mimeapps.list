@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Ensure HTTP(S) and HTML MIME handlers point to no-browser while preserving local entries."""
+
+import sys
+
+SECTION_HEADER = "[Default Applications]"
+MANAGED_ENTRIES = (
+    ("x-scheme-handler/http", "no-browser.desktop"),
+    ("x-scheme-handler/https", "no-browser.desktop"),
+    ("text/html", "no-browser.desktop"),
+)
+MANAGED_MAP = dict(MANAGED_ENTRIES)
+
+
+def parse_section_header(line: str) -> str | None:
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        return stripped
+    return None
+
+
+def parse_kv(line: str) -> tuple[str, str] | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith(("#", ";")) or "=" not in line:
+        return None
+    key, value = line.rstrip("\r\n").split("=", 1)
+    return key.strip(), value.strip()
+
+
+def update_mimeapps(raw: str) -> str:
+    if raw.strip() == "":
+        lines = [SECTION_HEADER] + [f"{k}={v}" for k, v in MANAGED_ENTRIES]
+        return "\n".join(lines) + "\n"
+
+    lines = raw.splitlines(keepends=True)
+    in_default = False
+    found_default_section = False
+    section_start_idx = -1
+    section_end_idx = len(lines)
+
+    for idx, line in enumerate(lines):
+        header = parse_section_header(line)
+        if header is not None:
+            if in_default:
+                section_end_idx = idx
+                break
+            if header == SECTION_HEADER:
+                in_default = True
+                found_default_section = True
+                section_start_idx = idx
+
+    if not found_default_section:
+        out = raw
+        if not out.endswith("\n"):
+            out += "\n"
+        if out.strip() and not out.endswith("\n\n"):
+            out += "\n"
+        out += SECTION_HEADER + "\n"
+        for k, v in MANAGED_ENTRIES:
+            out += f"{k}={v}\n"
+        return out
+
+    # Check if already exact (all managed keys present once with exact values).
+    seen_counts: dict[str, int] = {k: 0 for k in MANAGED_MAP}
+    already_exact = True
+    for line in lines[section_start_idx + 1 : section_end_idx]:
+        kv = parse_kv(line)
+        if kv is None:
+            continue
+        k, v = kv
+        if k in MANAGED_MAP:
+            seen_counts[k] += 1
+            if v != MANAGED_MAP[k] or seen_counts[k] > 1:
+                already_exact = False
+                break
+    if already_exact and all(seen_counts[k] == 1 for k in MANAGED_MAP):
+        return raw
+
+    # Rewrite [Default Applications] body while keeping unmanaged lines and comments verbatim.
+    new_body: list[str] = []
+    seen: set[str] = set()
+    for line in lines[section_start_idx + 1 : section_end_idx]:
+        kv = parse_kv(line)
+        if kv is not None and kv[0] in MANAGED_MAP:
+            k = kv[0]
+            if k in seen:
+                continue
+            seen.add(k)
+            new_body.append(f"{k}={MANAGED_MAP[k]}\n")
+        else:
+            new_body.append(line)
+
+    # Insert any missing managed keys right before trailing blank lines in the section.
+    insert_at = len(new_body)
+    while insert_at > 0 and new_body[insert_at - 1].strip() == "":
+        insert_at -= 1
+    missing_lines = [f"{k}={v}\n" for k, v in MANAGED_ENTRIES if k not in seen]
+    if missing_lines and insert_at > 0 and not new_body[insert_at - 1].endswith("\n"):
+        new_body[insert_at - 1] += "\n"
+    new_body = new_body[:insert_at] + missing_lines + new_body[insert_at:]
+
+    updated = lines[: section_start_idx + 1] + new_body + lines[section_end_idx:]
+    return "".join(updated)
+
+
+def main() -> int:
+    raw = sys.stdin.read()
+    sys.stdout.write(update_mimeapps(raw))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

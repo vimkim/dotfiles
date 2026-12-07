@@ -15,9 +15,11 @@ CHEZMOI = shutil.which("chezmoi")
 EXPECTED_TEMPLATES = [
     ".claude/CLAUDE.md",
     ".codex/hooks.json",
+    ".config/my-scripts/daily-update-profiles.toml",
     ".config/nushell/autoload/deeptutor.nu",
     ".gemini/AGENTS.md",
     ".gemini/config/skills.json",
+    ".local/share/applications/no-browser.desktop",
     ".profile",
     ".zshenv",
 ]
