@@ -266,7 +266,10 @@ def start_zellij [] {
 ###############################################################################
 mkdir ($nu.data-dir | path join "vendor/autoload")
 
-let tty_name = (tty | str trim)
+# `tty` exits 1 off a terminal (nu -c with stdin redirected); that must not
+# abort the whole config, so a failed probe just means "not a console".
+let tty_probe = (^tty | complete)
+let tty_name = if $tty_probe.exit_code == 0 { $tty_probe.stdout | str trim } else { "" }
 
 if ($tty_name | str starts-with "/dev/tty") {
     $env.STARSHIP_CONFIG = $"($env.HOME)/.config/starship-console.toml"
