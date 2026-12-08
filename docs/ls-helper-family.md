@@ -49,7 +49,9 @@ you also reverse it. `-h` remains eza’s column-header option. Use `--help` or
 
 `ls-one-page` sorts all entries by modification time before limiting output.
 Files and directories share the same order, with the newest entry first.
-The eza view shows size, relative modification time, icons, and Git state.
+The eza view shows size, relative modification time, and icons. It omits Git
+state, which costs a repository status scan on every jump; `ls-full` and `lsf`
+still show it.
 Hidden entries are included. Nushell's `ezam` delegates to this helper.
 Bash and Zsh call it from their shared `l` function.
 

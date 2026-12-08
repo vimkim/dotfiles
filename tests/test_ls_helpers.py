@@ -41,7 +41,9 @@ class ListingTests(unittest.TestCase):
             path = self.data / name
             path.write_text("x" * size)
             os.utime(path, (modified, modified))
-        self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "TERM": "xterm", "LC_ALL": "C.UTF-8"}
+        # Shell adapters record directory changes; keep them out of the real history.
+        self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "TERM": "xterm", "LC_ALL": "C.UTF-8",
+                    "XDG_STATE_HOME": str(self.root / "state")}
 
     def run_listing(self, name, *args, path=None, env=None):
         return subprocess.run(

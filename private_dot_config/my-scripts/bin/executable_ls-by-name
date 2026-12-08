@@ -371,8 +371,11 @@ def main():
         if descending != args.reverse:
             command.append("--reverse")
         if preview:
-            command.extend(["--no-user", "--no-permissions", "--git", "--classify=always",
+            command.extend(["--no-user", "--no-permissions", "--classify=always",
                             "--time-style=relative", "--icons=auto"])
+            # Git state costs a repository status scan on every c/l/ch jump.
+            if name != "ls-one-page":
+                command.append("--git")
     else:
         ls = which("ls")
         if not ls:
