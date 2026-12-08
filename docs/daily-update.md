@@ -83,12 +83,16 @@ sync engines.
 
 The `my-cubrid` entry uses `just daily-update`. This installs the freshly
 fetched updater (a uv tool in `my-cubrid/tools/daily-update-cubrid`) through
-`just sync`, then runs `daily-update-cubrid update --skip-dotfiles` and
+`just sync`, then runs `daily-update-cubrid update --skip-dotfiles` (adding
+`--install-missing` when `DAILY_UPDATE_INSTALL_MISSING=1`, set by
+`daily-update --install-missing`) and
 `daily-update-cubrid-dev2 update` (dev2 sites and services; same tool, separate
-inventory, no dotfiles step). The second runs even when the first fails, and
+inventory, no dotfiles step, never receiving `--install-missing` from
+`daily-update`). The second runs even when the first fails, and
 the recipe reports the worse result. Dotfiles are handled once by the outer run. Missing CUBRID checkouts are reported as not
-installed; `daily-update-cubrid setup` clones and installs them, and
-`daily-update-cubrid status` reports them offline. Neither runs automatically. CUBRID skips and failures reach the general summary, and remaining
+installed; `daily-update-cubrid setup` (or `daily-update-cubrid update --install-missing`)
+clones and installs them, and
+`daily-update-cubrid status` reports them offline. Neither runs automatically unless `--install-missing` is given. CUBRID skips and failures reach the general summary, and remaining
 maintenance continues. `--dotfiles-only`, `--remind`, `--status`, `--stale`,
 and `--prune` never invoke CUBRID upkeep.
 Both CUBRID entries carry `profile = "cubrid"`. To stop automatic CUBRID
@@ -237,7 +241,11 @@ responsible for personal installs.
 `--remind`, `--status` and `--reset` use local state without reading project
 configuration or invoking update commands. Shell startup stays offline.
 `--stale` scans and caches stale skills; `--prune` performs recoverable removal.
-`--run` is the default, and `--help` lists the options.
+`--run` is the default, `--install-missing` clones missing active-profile
+inventory checkouts on `main` and runs their recipe while preserving existing,
+dirty, occupied, and symlinked paths (compatible with `--run`, `--with`,
+`--without`, and `--only`, and rejected on non-run modes), and `--help` lists
+the options.
 
 | Exit | Meaning |
 | --- | --- |

@@ -167,12 +167,29 @@ def refresh(repo, *, github=None, primary_main=False, dotfiles=False):
     checked(*merge, reason="fast-forward", capture=False)
 
 
-def sync(project):
-    refresh(project.path, github=project.github, primary_main=project.primary_main)
+def clone(project):
+    url = f"https://github.com/{project.github}.git"
+    cmd = ("git", "clone", "--branch", "main", "--origin", "origin", "--", url, project.path)
+    print_command(*cmd)
+    project.path.parent.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    checked(*cmd, reason="clone", capture=False, env=env)
+
+
+def sync(project, *, install_missing=False):
+    if install_missing and not project.path.exists() and not project.path.is_symlink():
+        clone(project)
+    else:
+        refresh(project.path, github=project.github, primary_main=project.primary_main)
     if not (project.path / "justfile").is_file():
         raise Failed("missing local justfile")
+    env = {
+        **os.environ,
+        "DAILY_UPDATE_INSTALL_MISSING": "1" if install_missing else "0",
+    }
     result = command(
-        "just", "--justfile", "./justfile", project.recipe, cwd=project.path, capture=False
+        "just", "--justfile", "./justfile", project.recipe,
+        cwd=project.path, capture=False, env=env,
     )
     if result.returncode == 2 and project.recipe in ("sync", "daily-update"):
         raise Skipped(f"partial/skipped ({project.recipe} exit 2)")
@@ -187,7 +204,7 @@ def selected(project, profiles, only=False):
     return project.profile in profiles
 
 
-def run_projects(projects, results, profiles=frozenset(), only=False):
+def run_projects(projects, results, profiles=frozenset(), only=False, install_missing=False):
     ordered = [
         project
         for project in projects
@@ -198,4 +215,7 @@ def run_projects(projects, results, profiles=frozenset(), only=False):
         for i, project in zip(slots, reversed([ordered[i] for i in slots])):
             ordered[i] = project
     for project in ordered:
-        results.run(project.label, lambda project=project: sync(project))
+        results.run(
+            project.label,
+            lambda project=project: sync(project, install_missing=install_missing),
+        )

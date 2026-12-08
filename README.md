@@ -418,6 +418,7 @@ See [configuration and refresh policy](docs/daily-update.md).
 
 ```bash
 daily-update            # run everything, report stale skills, mark today done
+daily-update --install-missing  # also clone missing active-profile projects and install them
 daily-update --dotfiles-only  # fetch + ff-only merge, then apply unchanged targets; no daily stamp
 daily-update --config /path/to/projects.toml  # use another project inventory
 daily-update --with cubrid     # also upkeep a disabled profile, this run only

@@ -30,6 +30,11 @@ def parser():
         ("reset", "clear today's stamp"),
     ):
         mode.add_argument(f"--{flag}", action="store_true", help=help_text)
+    cli.add_argument(
+        "--install-missing",
+        action="store_true",
+        help="clone missing inventory projects on main and run their recipe instead of skipping",
+    )
     group = cli.add_argument_group(
         "profiles",
         "Inventory entries with a profile run only when that profile is enabled. "
@@ -60,6 +65,10 @@ def main(argv=None):
         args.dotfiles_only or args.remind or args.status or args.stale or args.prune or args.reset
     ):
         cli.error("--with, --without and --only apply only to a normal run")
+    if args.install_missing and (
+        args.dotfiles_only or args.remind or args.status or args.stale or args.prune or args.reset
+    ):
+        cli.error("--install-missing applies only to a normal run")
     try:
         profiles.check_flags(*chosen)
     except profiles.UsageError as error:
@@ -111,7 +120,9 @@ def main(argv=None):
         if args.only_profiles:
             results = Results()
             results.run("dotfiles", dotfiles.update)
-            projects.run_projects(configured, results, active, only=True)
+            projects.run_projects(
+                configured, results, active, only=True, install_missing=args.install_missing
+            )
             return results.summary()
         results = Results()
         results.run("dotfiles", dotfiles.update)
@@ -121,7 +132,7 @@ def main(argv=None):
             results.run(f"gh-stack skill:{agent}", lambda agent=agent: github.skill(agent))
         results.run("codex", tools.codex)
         results.run("claude", lambda: tools.upgrade("claude", "update"))
-        projects.run_projects(configured, results, active)
+        projects.run_projects(configured, results, active, install_missing=args.install_missing)
         results.run("skills", lambda: skills.update(configured))
 
         def scan():

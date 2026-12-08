@@ -1167,6 +1167,108 @@ sys.exit(main(sys.argv[1:]))
         self.assertTrue(os.access(launcher, os.X_OK))
         self.assertEqual(self.logged(), '')
 
+    def test_install_missing_rejected_on_non_run_modes(self):
+        for flag in ('--dotfiles-only', '--remind', '--status', '--stale', '--prune', '--reset'):
+            with self.subTest(flag=flag):
+                result = self.run_daily(flag, '--install-missing')
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('--install-missing applies only to a normal run', result.stderr)
+                self.assertEqual(self.logged(), '')
+                self.assertFalse((self.home / '.cache/daily-update.stamp').exists())
+
+    def test_install_missing_clones_missing_preserves_existing_and_isolates_failures(self):
+        gitconfig = self.root / 'gitconfig'
+        lines = []
+        for name in ('work-tracker', 'failure-tracker'):
+            shutil.rmtree(self.tools[name])
+            lines.append(
+                f'[url "{self.root / f"{name}.git"}"]\n'
+                f'    insteadOf = https://github.com/vimkim/{name}.git\n'
+            )
+        gitconfig.write_text(''.join(lines))
+        self.advance('work-tracker')
+        self.advance('my-skills')
+        (self.tools['dirpick'] / 'scratch').write_text('keep')
+        occupied = self.home / 'gh/occupied'
+        occupied.mkdir(parents=True)
+        (occupied / 'notes').write_text('keep')
+        broken = self.home / 'gh/broken'
+        broken.symlink_to(self.root / 'nonexistent')
+        self.config.write_text(
+            self.config.read_text()
+            + '\n[[projects]]\nname = "occupied"\npath = "~/gh/occupied"\ngithub = "vimkim/occupied"\n'
+            + '\n[[projects]]\nname = "broken"\npath = "~/gh/broken"\ngithub = "vimkim/broken"\n'
+            + '\n[[projects]]\nname = "unpublished"\npath = "~/gh/unpublished"\ngithub = "vimkim/unpublished"\n'
+        )
+        result = self.run_daily('--install-missing', GIT_CONFIG_GLOBAL=str(gitconfig))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        logged = self.logged()
+        self.assertIn(f"{self.tools['work-tracker']}:after", logged)
+        self.assertIn(f"{self.tools['failure-tracker']}:before", logged)
+        self.assertIn(f"{self.repos['my-skills']}:after", logged)
+        self.assertIn('tool:dirpick: skipped (dirty checkout)', result.stdout)
+        self.assertIn('tool:occupied: skipped (missing independent checkout)', result.stdout)
+        self.assertIn('tool:broken: skipped (missing independent checkout)', result.stdout)
+        self.assertIn('tool:unpublished: FAILED (clone)', result.stdout)
+        self.assertEqual((occupied / 'notes').read_text(), 'keep')
+        self.assertTrue(broken.is_symlink())
+        self.assertEqual((self.tools['dirpick'] / 'scratch').read_text(), 'keep')
+        self.assertFalse((self.home / 'gh/unpublished').exists())
+
+    def test_install_missing_propagates_env_to_my_cubrid_only_when_requested(self):
+        self.default_cubrid_project()
+        seed = self.root / 'my-cubrid-seed'
+        (seed / 'justfile').write_text(
+            'daily-update:\n'
+            '    @printf "cubrid-env:%s\\n" "${DAILY_UPDATE_INSTALL_MISSING:-unset}" >> "$TEST_LOG"\n'
+        )
+        self.git(seed, 'commit', '-am', 'log env')
+        self.git(seed, 'push')
+        self.machine_profiles('profiles = ["cubrid"]\n')
+
+        result = self.run_daily(DAILY_UPDATE_INSTALL_MISSING='1')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('cubrid-env:0', self.logged().splitlines())
+
+        self.log.unlink()
+        result = self.run_daily('--install-missing')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('cubrid-env:1', self.logged().splitlines())
+
+    def test_install_missing_respects_profiles_and_update_false(self):
+        self.default_cubrid_project()
+        seed = self.root / 'my-cubrid-seed'
+        (seed / 'justfile').write_text(
+            'daily-update:\n'
+            '    @printf "cubrid-env:%s\\n" "${DAILY_UPDATE_INSTALL_MISSING:-unset}" >> "$TEST_LOG"\n'
+        )
+        self.git(seed, 'commit', '-am', 'log env')
+        self.git(seed, 'push')
+        gitconfig = self.root / 'gitconfig'
+        gitconfig.write_text(
+            f'[url "{self.root / "my-cubrid.git"}"]\n'
+            '    insteadOf = https://github.com/vimkim/my-cubrid.git\n'
+            f'[url "{self.root / "my-cubrid-skills.git"}"]\n'
+            '    insteadOf = https://github.com/vimkim/my-cubrid-skills.git\n'
+        )
+        shutil.rmtree(self.home / 'my-cubrid')
+        shutil.rmtree(self.repos['my-cubrid-skills'])
+        self.machine_profiles('profiles = []\n')
+
+        result = self.run_daily('--install-missing', GIT_CONFIG_GLOBAL=str(gitconfig))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.home / 'my-cubrid').exists())
+        self.assertFalse(self.repos['my-cubrid-skills'].exists())
+
+        self.log.unlink()
+        result = self.run_daily(
+            '--only', 'cubrid', '--install-missing', GIT_CONFIG_GLOBAL=str(gitconfig)
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.home / 'my-cubrid').is_dir())
+        self.assertFalse(self.repos['my-cubrid-skills'].exists())
+        self.assertIn('cubrid-env:1', self.logged().splitlines())
+
 
 if __name__ == '__main__':
     unittest.main()

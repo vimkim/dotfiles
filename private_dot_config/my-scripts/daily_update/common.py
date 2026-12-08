@@ -17,10 +17,11 @@ def print_command(*args):
     print(f"   $ {shlex.join(map(str, args))}", flush=True)
 
 
-def command(*args, cwd=None, capture=True):
+def command(*args, cwd=None, capture=True, env=None):
     return subprocess.run(
         [str(arg) for arg in args],
         cwd=cwd,
+        env=env,
         text=True,
         check=False,
         stdout=subprocess.PIPE if capture else None,
@@ -28,8 +29,8 @@ def command(*args, cwd=None, capture=True):
     )
 
 
-def checked(*args, reason, cwd=None, capture=True):
-    result = command(*args, cwd=cwd, capture=capture)
+def checked(*args, reason, cwd=None, capture=True, env=None):
+    result = command(*args, cwd=cwd, capture=capture, env=env)
     if result.returncode:
         if capture and result.stderr:
             print(result.stderr.rstrip(), flush=True)
