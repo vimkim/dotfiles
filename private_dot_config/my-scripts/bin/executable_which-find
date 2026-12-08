@@ -7,31 +7,61 @@ Usage:
     which-find -f QUERY           print every match, no UI
     which-find -r QUERY           print symlink-resolved paths
     which-find -p QUERY           match against the path as well as the name
+    which-find -a [QUERY]         also list the calling shell's aliases,
+                                  functions and builtins
 
 Every PATH entry is listed, shadowed duplicates included; the copy the shell
-would run is unmarked and later copies carry "shadowed". Aliases, functions and
-builtins are out of scope: they live in the calling shell, not on disk.
+would run is unmarked and later copies carry "shadowed".
+
+-a asks the calling shell (bash, zsh or nu, found by walking up from the parent
+process) for its aliases, functions and builtins. It starts that shell once with
+its startup files, which costs hundreds of milliseconds, so it is opt-in; the
+default lists PATH only. Definitions defined only in the live session (typed at
+the prompt) are not seen. The third column names the kind, and the shell lookup
+order alias > function > builtin > PATH decides what is shadowed. Aliases,
+functions and builtins have no file, so selecting one prints its name; the
+preview shows its definition and, when the shell can tell, its file:line.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Iterator, NamedTuple, Optional
+from typing import Iterable, Iterator, NamedTuple, Optional
 
 PREVIEW_BYTES = 16 * 1024
 PREVIEW_LINES = 80
 SHADOWED = "shadowed"
 
+# Shell lookup order: an earlier kind shadows a later one, and all shadow PATH.
+SHELL_KINDS = ("alias", "function", "builtin")
+SUPPORTED_SHELLS = ("bash", "zsh", "nu")
+OTHER_SHELLS = frozenset({
+    "sh", "dash", "ash", "ksh", "ksh93", "mksh", "pdksh", "yash", "posh",
+    "fish", "tcsh", "csh", "elvish", "xonsh", "pwsh", "ion", "oil", "osh",
+    "ysh", "murex",
+})
+PARENT_WALK_LIMIT = 8
+COLLECT_TIMEOUT = 20
+SUMMARY_CHARS = 120
+
 
 class Entry(NamedTuple):
     name: str
-    path: str
+    path: str  # file path; for a shell entry, a one-line summary or file:line
     shadowed: bool
+    kind: str = ""  # "" for a PATH executable, else one of SHELL_KINDS
+
+
+class ShellDef(NamedTuple):
+    kind: str
+    name: str
+    file: str
+    line: int
+    definition: str
 
 
 def path_dirs(path_value: str) -> list[str]:
@@ -56,9 +86,13 @@ def is_executable_file(path: str) -> bool:
     return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
-def collect_executables(path_value: str) -> Iterator[Entry]:
-    """Yield PATH executables in lookup order; repeats of a name are shadowed."""
-    found: set[str] = set()
+def collect_executables(path_value: str, shadowing: Iterable[str] = ()) -> Iterator[Entry]:
+    """Yield PATH executables in lookup order; repeats of a name are shadowed.
+
+    Names in `shadowing` (the shell's aliases, functions and builtins) shadow
+    every PATH copy.
+    """
+    found: set[str] = set(shadowing)
     for directory in path_dirs(path_value):
         try:
             names = sorted(os.listdir(directory))
@@ -75,7 +109,340 @@ def collect_executables(path_value: str) -> Iterator[Entry]:
 
 
 def format_line(entry: Entry) -> str:
-    return "\t".join((entry.name, entry.path, SHADOWED if entry.shadowed else ""))
+    marks = [entry.kind] if entry.kind else []
+    if entry.shadowed:
+        marks.append(SHADOWED)
+    return "\t".join((entry.name, entry.path, " ".join(marks)))
+
+
+def line_kind(marks: str) -> str:
+    """Return the shell kind named in a listing's third column, or ""."""
+    first = marks.split(" ", 1)[0]
+    return first if first in SHELL_KINDS else ""
+
+
+# --- calling-shell detection ------------------------------------------------
+
+
+def proc_comm(pid: int, proc: str = "/proc") -> str:
+    with open(f"{proc}/{pid}/comm", encoding="utf-8", errors="replace") as handle:
+        return handle.read().strip().lstrip("-")
+
+
+def proc_ppid(pid: int, proc: str = "/proc") -> int:
+    with open(f"{proc}/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+        stat = handle.read()
+    # comm may contain spaces and parens; fields resume after the last ")".
+    return int(stat[stat.rindex(")") + 2:].split()[1])
+
+
+def detect_shell(pid: Optional[int] = None, proc: str = "/proc") -> Optional[tuple[str, int]]:
+    """Return (shell name, pid) of the nearest shell above `pid`'s parent.
+
+    Non-shell wrappers such as env, xargs or timeout are skipped. The first
+    shell found wins, supported or not, so `sh` started from zsh reports sh.
+    """
+    current = os.getppid() if pid is None else pid
+    for _ in range(PARENT_WALK_LIMIT):
+        if current <= 1:
+            return None
+        try:
+            name = proc_comm(current, proc)
+            if name in SUPPORTED_SHELLS or name in OTHER_SHELLS:
+                return name, current
+            current = proc_ppid(current, proc)
+        except (OSError, ValueError, IndexError):
+            return None
+    return None
+
+
+def shell_binary(name: str, pid: Optional[int]) -> Optional[str]:
+    """Prefer the calling shell's own binary so the same version answers."""
+    if pid is not None:
+        try:
+            exe = os.readlink(f"/proc/{pid}/exe")
+        except OSError:
+            exe = ""
+        if exe and os.path.basename(exe) == name and is_executable_file(exe):
+            return exe
+    return shutil.which(name)
+
+
+# --- collectors -------------------------------------------------------------
+#
+# Each collector starts the shell once with its interactive startup files and
+# writes records to $WHICH_FIND_OUT, so banners printed by rc files never mix
+# with the data. bash and zsh write NUL-separated fields
+# (kind, name, file, line, definition); nu writes JSON.
+
+BASH_SCRIPT = r"""
+shopt -s extdebug
+{
+  while IFS= read -r n; do
+    printf '%s\0' alias "$n" "" "" "${BASH_ALIASES[$n]}"
+  done < <(compgen -A alias)
+  while IFS= read -r n; do
+    [[ $n == _* ]] && continue
+    loc=$(declare -F -- "$n")
+    loc=${loc#"$n "}
+    printf '%s\0' function "$n" "${loc#* }" "${loc%% *}"
+    declare -f -- "$n"
+    printf '\0'
+  done < <(compgen -A function)
+  while IFS= read -r n; do
+    printf '%s\0' builtin "$n" "" ""
+    help -d -- "$n" 2>/dev/null
+    printf '\0'
+  done < <(compgen -b)
+} > "$WHICH_FIND_OUT"
+"""
+
+ZSH_SCRIPT = r"""
+{
+  for n in ${(ko)aliases}; do
+    print -rn -- alias$'\0'$n$'\0\0\0'$aliases[$n]$'\0'
+  done
+  for n in ${(ko)functions}; do
+    [[ $n == _* ]] && continue
+    src=${functions_source[$n]-}
+    if [[ -z $src ]]; then
+      hits=(${^fpath}/$n(N))
+      src=${hits[1]-}
+    fi
+    print -rn -- function$'\0'$n$'\0'$src$'\0\0'$functions[$n]$'\0'
+  done
+  for n in ${(ko)builtins}; do
+    print -rn -- builtin$'\0'$n$'\0\0\0\0'
+  done
+} > $WHICH_FIND_OUT
+"""
+
+NU_SCRIPT = r"""
+def skip [name: string] {
+  ($name | str starts-with "_") or ($name | str starts-with "nu-complete ")
+}
+let aliases = (scope aliases | where {|a| not (skip $a.name) } | each {|a|
+  {kind: alias, name: $a.name, definition: $a.expansion}
+})
+let commands = (scope commands | where {|c| $c.type in [custom built-in keyword plugin] })
+let functions = ($commands | where {|c| $c.type == custom and not (skip $c.name) } | each {|c|
+  {kind: function, name: $c.name, definition: (try { view source $c.name } catch { "" })}
+})
+let builtins = ($commands | where {|c| $c.type != custom } | each {|c|
+  {kind: builtin, name: $c.name, definition: $c.description}
+})
+{
+  files: (view files | get filename | where {|f| $f | str starts-with "/" }),
+  entries: ($aliases | append $functions | append $builtins)
+} | to json --raw | save --force $env.WHICH_FIND_OUT
+"""
+
+
+def parse_nul_records(data: bytes) -> list[ShellDef]:
+    fields = data.decode("utf-8", errors="replace").split("\0")
+    defs = []
+    for i in range(0, len(fields) - 4, 5):
+        kind, name, file, line, definition = fields[i:i + 5]
+        if kind not in SHELL_KINDS or not name:
+            continue
+        try:
+            line_no = int(line)
+        except ValueError:
+            line_no = 0
+        defs.append(ShellDef(kind, name, file, line_no, definition.rstrip("\n")))
+    return defs
+
+
+def nu_config_args() -> list[str]:
+    home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    args = []
+    for flag, base in (("--env-config", "env.nu"), ("--config", "config.nu")):
+        path = os.path.join(home, "nushell", base)
+        if os.path.isfile(path):
+            args += [flag, path]
+    return args
+
+
+def run_collector(command: list[str], out: str, stdin, env_extra: dict) -> Optional[str]:
+    """Run one collector; return None on success, else a short reason."""
+    env = dict(os.environ, WHICH_FIND_OUT=out, **env_extra)
+    try:
+        result = subprocess.run(
+            command, stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            env=env, timeout=COLLECT_TIMEOUT, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return f"timed out after {COLLECT_TIMEOUT}s"
+    except OSError as exc:
+        return exc.strerror or str(exc)
+    if result.returncode != 0 or not os.path.exists(out):
+        tail = result.stderr.decode(errors="replace").strip().splitlines()[-1:]
+        return f"exit {result.returncode}" + (f": {tail[0]}" if tail else "")
+    return None
+
+
+def collect_bash(binary: str, out: str) -> list[ShellDef]:
+    # stdin stays off the terminal so `bash -i` cannot take the foreground
+    # process group; BASH_FULL_INIT makes this dotfiles' .bashrc define its
+    # aliases even though stdin is not a tty.
+    error = run_collector(
+        [binary, "-ic", BASH_SCRIPT], out, subprocess.DEVNULL, {"BASH_FULL_INIT": "1"}
+    )
+    if error:
+        raise CollectError(error)
+    with open(out, "rb") as handle:
+        return parse_nul_records(handle.read())
+
+
+def collect_zsh(binary: str, out: str) -> list[ShellDef]:
+    error = run_collector([binary, "-ic", ZSH_SCRIPT], out, subprocess.DEVNULL, {})
+    if error:
+        raise CollectError(error)
+    with open(out, "rb") as handle:
+        defs = parse_nul_records(handle.read())
+    cache: dict[str, dict[str, int]] = {}
+    located = []
+    for item in defs:
+        if item.kind == "function" and item.file and not item.line:
+            if item.file not in cache:
+                cache[item.file] = index_definitions(item.file, "sh")
+            line = cache[item.file].get(f"function\t{item.name}", 0)
+            if not line and os.path.basename(item.file) == item.name:
+                line = 1  # autoload file: the whole file is the body
+            item = item._replace(line=line)
+        located.append(item)
+    return located
+
+
+def collect_nu(binary: str, out: str) -> list[ShellDef]:
+    import json
+
+    # nu inherits stdin: config.nu files commonly call `tty`, which fails off a
+    # terminal. If the config still fails, fall back to builtins with a warning.
+    error = run_collector([binary, *nu_config_args(), "-c", NU_SCRIPT], out, None, {})
+    if error:
+        warn(f"nu startup files failed ({error}); listing nu builtins only")
+        error = run_collector([binary, "-n", "-c", NU_SCRIPT], out, None, {})
+        if error:
+            raise CollectError(error)
+    with open(out, encoding="utf-8") as handle:
+        data = json.load(handle)
+    index: dict[str, tuple[str, int]] = {}
+    for path in data.get("files", []):
+        for key, line in index_definitions(path, "nu").items():
+            index[key] = (path, line)  # later files override earlier ones
+    defs = []
+    for raw in data.get("entries", []):
+        kind, name = raw.get("kind", ""), raw.get("name", "")
+        if kind not in SHELL_KINDS or not name:
+            continue
+        file, line = index.get(f"{kind}\t{name}", ("", 0)) if kind != "builtin" else ("", 0)
+        defs.append(ShellDef(kind, name, file, line, (raw.get("definition") or "").rstrip("\n")))
+    return defs
+
+
+COLLECTORS = {"bash": collect_bash, "zsh": collect_zsh, "nu": collect_nu}
+
+
+class CollectError(Exception):
+    pass
+
+
+def index_definitions(path: str, syntax: str) -> dict[str, int]:
+    """Map "kind\\tname" to the line of its last definition in `path`."""
+    import re
+
+    if syntax == "nu":
+        patterns = (
+            ("function", re.compile(
+                r"""^\s*(?:export\s+)?def(?:\s+--?[\w-]+)*\s+(?:"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s\[]+))""")),
+            ("alias", re.compile(
+                r"""^\s*(?:export\s+)?alias\s+(?:"([^"]+)"|'([^']+)'|([^\s=]+))\s*=""")),
+        )
+    else:
+        patterns = (
+            ("function", re.compile(r"^\s*function\s+([^\s(){};]+)")),
+            ("function", re.compile(r"^\s*([^\s(){};=#$]+)\s*\(\s*\)")),
+        )
+    index: dict[str, int] = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for number, text in enumerate(handle, 1):
+                for kind, pattern in patterns:
+                    match = pattern.match(text)
+                    if match:
+                        name = next(group for group in match.groups() if group)
+                        index[f"{kind}\t{name}"] = number
+                        break
+    except OSError:
+        pass
+    return index
+
+
+def summarize(shell: str, item: ShellDef) -> str:
+    if item.kind == "alias":
+        text = " ".join(item.definition.split())
+        return text[:SUMMARY_CHARS] or f"{shell} alias"
+    if item.file:
+        return f"{item.file}:{item.line}" if item.line else item.file
+    return f"{shell} {item.kind}"
+
+
+def shell_entries(shell: str, defs: list[ShellDef]) -> list[Entry]:
+    """Order defs by shell lookup order and mark later same-name defs shadowed."""
+    rank = {kind: i for i, kind in enumerate(SHELL_KINDS)}
+    seen: set[str] = set()
+    entries = []
+    for item in sorted(defs, key=lambda d: rank[d.kind]):
+        if "\t" in item.name or "\n" in item.name:
+            continue
+        entries.append(Entry(item.name, summarize(shell, item), item.name in seen, item.kind))
+        seen.add(item.name)
+    return entries
+
+
+def collect_shell(shell: Optional[str], tmpdir: str) -> tuple[Optional[str], list[ShellDef]]:
+    """Return (shell, definitions) for the calling or requested shell.
+
+    Unsupported or undetected shells warn and yield no definitions.
+    """
+    pid = None
+    if shell is None:
+        found = detect_shell()
+        if found is None:
+            warn("could not find the calling shell; listing PATH only")
+            return None, []
+        shell, pid = found
+    if shell not in COLLECTORS:
+        warn(f"{shell} is not supported (bash, zsh, nu); listing PATH only")
+        return None, []
+    binary = shell_binary(shell, pid)
+    if binary is None:
+        warn(f"{shell} not found; listing PATH only")
+        return None, []
+    try:
+        return shell, COLLECTORS[shell](binary, os.path.join(tmpdir, "collect.out"))
+    except (CollectError, OSError, ValueError) as exc:
+        warn(f"could not read {shell} definitions ({exc}); listing PATH only")
+        return None, []
+
+
+def write_defs(path: str, shell: str, defs: list[ShellDef]) -> None:
+    import json
+
+    table = {
+        f"{d.kind}\t{d.name}": {"file": d.file, "line": d.line, "definition": d.definition}
+        for d in defs
+    }
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"shell": shell, "entries": table}, handle)
+
+
+def warn(message: str) -> None:
+    print(f"which-find: {message}", file=sys.stderr)
+
+
+# --- preview ----------------------------------------------------------------
 
 
 def preview(path: str) -> str:
@@ -91,21 +458,64 @@ def preview(path: str) -> str:
         if result.stdout.strip():
             lines.append(result.stdout.strip())
     lines.append("")
+    lines.extend(file_head(path))
+    return "\n".join(lines)
+
+
+def file_head(path: str) -> list[str]:
     try:
         with open(path, "rb") as handle:
             head = handle.read(PREVIEW_BYTES)
     except OSError as exc:
-        lines.append(f"(unreadable: {exc.strerror})")
-        return "\n".join(lines)
+        return [f"(unreadable: {exc.strerror})"]
     if b"\0" in head:
-        lines.append("(binary)")
+        return ["(binary)"]
+    return head.decode("utf-8", errors="replace").splitlines()[:PREVIEW_LINES]
+
+
+def preview_shell(defs_path: str, kind: str, name: str) -> str:
+    """Describe one alias, function or builtin from the collected definitions."""
+    import json
+
+    with open(defs_path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    shell = data.get("shell", "shell")
+    record = data.get("entries", {}).get(f"{kind}\t{name}")
+    lines = [f"{name}: {shell} {kind}"]
+    if record is None:
+        return "\n".join(lines + ["(definition not collected)"])
+    file, line, definition = record["file"], record["line"], record["definition"]
+    if file:
+        lines.append(f"{file}:{line}" if line else file)
+    lines.append("")
+    if kind == "alias":
+        lines.append(f"{name} -> {definition}")
+    elif kind == "function" and shell == "zsh" and definition.startswith("builtin autoload"):
+        lines.append("(autoload, not loaded yet)")
+        if file:
+            lines += [""] + file_head(file)
+    elif kind == "function" and shell == "zsh":
+        # $functions holds the body already indented, without the wrapper.
+        lines += [f"{name} () {{", *definition.splitlines(), "}"]
+    elif kind == "builtin":
+        lines.append(definition or f"{shell} builtin")
+        lines += ["", BUILTIN_HELP.get(shell, "").format(name=name)]
     else:
-        text = head.decode("utf-8", errors="replace").splitlines()
-        lines.extend(text[:PREVIEW_LINES])
+        lines += definition.splitlines()[:PREVIEW_LINES * 4]
     return "\n".join(lines)
 
 
-def fzf_command(args: argparse.Namespace, script: str) -> list[str]:
+BUILTIN_HELP = {
+    "bash": "help: bash -c 'help {name}'",
+    "zsh": "help: man zshbuiltins",
+    "nu": "help: help {name}",
+}
+
+
+# --- fzf --------------------------------------------------------------------
+
+
+def fzf_command(args: argparse.Namespace, script: str, defs_path: Optional[str] = None) -> list[str]:
     command = [
         "fzf",
         "--delimiter=\t",
@@ -117,17 +527,18 @@ def fzf_command(args: argparse.Namespace, script: str) -> list[str]:
     if args.filter:
         command += ["--filter", args.query or ""]
         return command
-    preview_cmd = " ".join(
-        [quote(sys.executable), quote(script), "--preview", "{2}"]
-    )
+    preview_parts = [quote(sys.executable), quote(script), "--preview", "{2}"]
+    if defs_path:
+        preview_parts += ["--preview-name", "{1}", "--preview-marks", "{3}", "--defs", quote(defs_path)]
+    target = "path(s)/name(s)" if defs_path else "path(s)"
     command += [
         "--multi",
         "--query",
         args.query or "",
         "--prompt=which-find> ",
-        "--header=Tab: mark  Enter: print path(s)",
+        f"--header=Tab: mark  Enter: print {target}",
         "--with-shell=sh -c",
-        f"--preview={preview_cmd}",
+        f"--preview={' '.join(preview_parts)}",
         "--preview-window=right,55%,wrap",
     ]
     return command
@@ -138,10 +549,14 @@ def quote(value: str) -> str:
 
 
 def output_paths(selected: str, resolve: bool) -> list[str]:
+    """Return the path of each selected PATH line and the name of shell lines."""
     paths = []
     for line in selected.splitlines():
         fields = line.split("\t")
         if len(fields) < 2:
+            continue
+        if len(fields) > 2 and line_kind(fields[2]):
+            paths.append(fields[0])
             continue
         path = fields[1]
         paths.append(os.path.realpath(path) if resolve else path)
@@ -152,8 +567,22 @@ def parse_args(argv: Optional[list[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="which-find",
         description="Fuzzy-find executables on PATH and print their full paths.",
+        epilog=(
+            "With -a, aliases, functions and builtins of the calling shell "
+            "(bash, zsh or nu, from the parent process) are listed too; "
+            "selecting one prints its name, since it has no file. Startup "
+            "files run once, so -a costs hundreds of milliseconds."
+        ),
     )
     parser.add_argument("query", nargs="*", help="initial fzf query")
+    parser.add_argument(
+        "-a", "--all", action="store_true",
+        help="also list the calling shell's aliases, functions and builtins",
+    )
+    parser.add_argument(
+        "--shell", choices=SUPPORTED_SHELLS,
+        help="read this shell instead of the detected one (implies -a)",
+    )
     parser.add_argument(
         "-f", "--filter", action="store_true",
         help="print every match without opening fzf",
@@ -167,27 +596,51 @@ def parse_args(argv: Optional[list[str]]) -> argparse.Namespace:
         help="match against the directory too, not only the name",
     )
     parser.add_argument("--preview", metavar="PATH", help=argparse.SUPPRESS)
+    parser.add_argument("--preview-name", help=argparse.SUPPRESS)
+    parser.add_argument("--preview-marks", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--defs", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.query = " ".join(args.query)
+    if args.shell:
+        args.all = True
     return args
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     args = parse_args(argv)
     if args.preview is not None:
-        print(preview(args.preview))
+        kind = line_kind(args.preview_marks)
+        if kind and args.defs and args.preview_name is not None:
+            print(preview_shell(args.defs, kind, args.preview_name))
+        else:
+            print(preview(args.preview))
         return 0
     if shutil.which("fzf") is None:
         print("which-find: fzf not found on PATH", file=sys.stderr)
         return 127
+    if not args.all:
+        return run_fzf(args, collect_executables(os.environ.get("PATH", "")))
 
-    listing = "".join(
-        format_line(entry) + "\n"
-        for entry in collect_executables(os.environ.get("PATH", ""))
-    )
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="which-find-") as tmpdir:
+        shell, defs = collect_shell(args.shell, tmpdir)
+        entries = shell_entries(shell, defs) if shell else []
+        defs_path = None
+        if shell:
+            defs_path = os.path.join(tmpdir, "defs.json")
+            write_defs(defs_path, shell, defs)
+        path_entries = collect_executables(
+            os.environ.get("PATH", ""), (entry.name for entry in entries)
+        )
+        return run_fzf(args, [*entries, *path_entries], defs_path)
+
+
+def run_fzf(args: argparse.Namespace, entries: Iterable[Entry], defs_path: Optional[str] = None) -> int:
+    listing = "".join(format_line(entry) + "\n" for entry in entries)
     script = os.path.realpath(__file__)
     result = subprocess.run(
-        fzf_command(args, script),
+        fzf_command(args, script, defs_path),
         input=listing,
         stdout=subprocess.PIPE,
         text=True,
