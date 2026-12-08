@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Recover stopped rootful Podman containers via dev2-sos-helper."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+DEFAULT_HELPER_PATH = "/usr/local/libexec/dev2-sos-helper"
+INSTALL_HINT = "sudo /home/vimkim/gh/cubrid-dev2-sos/deploy/install-root-helper.sh"
+
+TIMEOUTS = {
+    "status": 20.0,
+    "start": 60.0,
+    "recover": 600.0,
+}
+
+EXIT_FAILURE = 1
+EXIT_USAGE = 2
+
+
+class UsageError(Exception):
+    """Invalid CLI invocation."""
+
+
+def _format_duration(seconds: int) -> str:
+    seconds = max(0, int(seconds))
+    minutes, rem = divmod(seconds, 60)
+    if minutes > 0:
+        return f"{minutes}m {rem}s"
+    return f"{rem}s"
+
+
+def _usage(prog: str) -> str:
+    return (
+        f"usage: {prog} [recover|status|start <name>] [--json]\n"
+        "\n"
+        "Safely inspect or recover allowlisted rootful Podman containers on dev2\n"
+        "using passwordless sudo (sudo -n) via /usr/local/libexec/dev2-sos-helper.\n"
+        "Running containers are never stopped or restarted.\n"
+        "\n"
+        "Commands:\n"
+        "  recover        Start stopped allowlisted containers (default command)\n"
+        "                 (enforces a 1-hour cooldown when at least one container starts)\n"
+        "  status         Show running, stopped, and missing container status\n"
+        "  start <name>   Start one stopped allowlisted container\n"
+        "\n"
+        "Options:\n"
+        "  --json         Print raw JSON output from dev2-sos-helper\n"
+        "  -h, --help     Show this help message and exit\n"
+    )
+
+
+def _parse_args(argv: Sequence[str]) -> Tuple[str, Optional[str], bool]:
+    if any(arg in ("-h", "--help") for arg in argv):
+        return "help", None, False
+
+    as_json = False
+    positional: List[str] = []
+    for arg in argv:
+        if arg == "--json":
+            as_json = True
+        else:
+            positional.append(arg)
+
+    if not positional:
+        return "recover", None, as_json
+
+    subcmd = positional[0]
+    if subcmd in ("recover", "status"):
+        if len(positional) != 1:
+            raise UsageError(f"unexpected argument(s) for {subcmd}: {' '.join(positional[1:])}")
+        return subcmd, None, as_json
+
+    if subcmd == "start":
+        if len(positional) != 2:
+            raise UsageError("start requires exactly one container name: start <name>")
+        name = positional[1]
+        if not NAME_RE.fullmatch(name):
+            raise UsageError(f"invalid container name: {name!r}")
+        return "start", name, as_json
+
+    raise UsageError(f"unknown command or option: {subcmd}")
+
+
+def _emit_error(message: str, *, error: str, as_json: bool, code: int) -> int:
+    if as_json:
+        sys.stdout.write(json.dumps({"ok": False, "error": error, "message": message}, ensure_ascii=False) + "\n")
+    else:
+        sys.stderr.write(f"error: {message}\n")
+    return code
+
+
+def _print_status(payload: Dict[str, Any]) -> None:
+    summary = payload.get("summary") or {}
+    total = summary.get("total", 0)
+    running = summary.get("running", 0)
+    stopped = summary.get("stopped", 0)
+    missing = summary.get("missing", 0)
+    print(f"dev2 Podman containers: {running}/{total} running, {stopped} stopped, {missing} missing")
+
+    rem = payload.get("recover_cooldown_remaining_seconds")
+    if isinstance(rem, (int, float)) and rem > 0:
+        print(f"recover cooldown remaining: {_format_duration(int(rem))}")
+
+    containers = payload.get("containers") or []
+    if not containers:
+        return
+
+    show_cooldown = any(
+        isinstance(row.get("cooldown_remaining_seconds"), (int, float)) and row["cooldown_remaining_seconds"] > 0
+        for row in containers
+    )
+    headers = ["NAME", "STATE", "IP", "STATUS"]
+    if show_cooldown:
+        headers.append("COOLDOWN")
+
+    rows: List[List[str]] = []
+    for row in containers:
+        cols = [
+            str(row.get("name", "")),
+            str(row.get("state", "")),
+            str(row.get("ip", "")),
+            str(row.get("status_text", "")),
+        ]
+        if show_cooldown:
+            c_rem = row.get("cooldown_remaining_seconds") or 0
+            cols.append(_format_duration(int(c_rem)) if c_rem > 0 else "-")
+        rows.append(cols)
+
+    widths = [max(len(headers[i]), *(len(r[i]) for r in rows)) for i in range(len(headers))]
+    fmt = "  ".join(f"{{:<{w}}}" for w in widths[:-1]) + "  {}"
+    print(fmt.format(*headers))
+    for cols in rows:
+        print(fmt.format(*cols))
+
+
+def _print_action(payload: Dict[str, Any]) -> None:
+    ok = bool(payload.get("ok"))
+    message = str(payload.get("message") or "").strip()
+    err_code = payload.get("error")
+
+    if ok:
+        if message:
+            print(message)
+    else:
+        if err_code == "cooldown":
+            rem = payload.get("cooldown_remaining_seconds")
+            if isinstance(rem, (int, float)) and rem > 0:
+                dur = _format_duration(int(rem))
+                text = f"{message} ({dur})" if message else f"cooldown active ({dur} remaining)"
+            else:
+                text = message or "cooldown active"
+            sys.stderr.write(text + "\n")
+        elif message:
+            sys.stderr.write(message + "\n")
+
+    started = payload.get("started") or []
+    skipped = payload.get("skipped_running") or []
+    missing = payload.get("missing") or []
+    failed = payload.get("failed") or []
+
+    if started:
+        print(f"started ({len(started)}): {', '.join(str(x) for x in started)}")
+    if skipped:
+        print(f"skipped running: {len(skipped)}")
+    if missing:
+        print(f"missing ({len(missing)}): {', '.join(str(x) for x in missing)}")
+    for item in failed:
+        if isinstance(item, dict):
+            name = item.get("name", "?")
+            detail = item.get("error", "unknown error")
+            sys.stderr.write(f"failed: {name}: {detail}\n")
+        else:
+            sys.stderr.write(f"failed: {item}\n")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    prog = Path(sys.argv[0]).name or "dev2-recover"
+    args_list = list(sys.argv[1:] if argv is None else argv)
+
+    try:
+        subcmd, target_name, as_json = _parse_args(args_list)
+    except UsageError as exc:
+        sys.stderr.write(f"{prog}: {exc}\nRun '{prog} --help' for usage.\n")
+        return EXIT_USAGE
+
+    if subcmd == "help":
+        sys.stdout.write(_usage(prog))
+        return 0
+
+    helper_path = os.environ.get("DEV2_RECOVER_HELPER") or DEFAULT_HELPER_PATH
+    sudo_bin = os.environ.get("DEV2_RECOVER_SUDO_BIN") or "sudo"
+
+    if not Path(helper_path).exists():
+        return _emit_error(
+            f"root helper not found at {helper_path}. Run `{INSTALL_HINT}` on dev2.",
+            error="helper_missing",
+            as_json=as_json,
+            code=EXIT_FAILURE,
+        )
+
+    helper_args = [subcmd] if target_name is None else [subcmd, target_name]
+    cmd = [sudo_bin, "-n", helper_path, *helper_args]
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=TIMEOUTS[subcmd],
+        )
+    except subprocess.TimeoutExpired:
+        return _emit_error(
+            f"{subcmd} timed out after {int(TIMEOUTS[subcmd])}s.",
+            error="timeout",
+            as_json=as_json,
+            code=EXIT_FAILURE,
+        )
+    except OSError as exc:
+        return _emit_error(
+            f"failed to execute {sudo_bin}: {exc}",
+            error="exec_error",
+            as_json=as_json,
+            code=EXIT_FAILURE,
+        )
+
+    raw_stdout = proc.stdout.strip()
+    raw_stderr = proc.stderr.strip()
+
+    payload: Optional[Dict[str, Any]] = None
+    if raw_stdout:
+        try:
+            parsed = json.loads(raw_stdout)
+            if isinstance(parsed, dict):
+                payload = parsed
+        except ValueError:
+            payload = None
+
+    if payload is None:
+        if "password" in raw_stderr.lower() or "sudo:" in raw_stderr.lower():
+            msg = f"passwordless sudo failed ({raw_stderr}). Run `{INSTALL_HINT}` on dev2."
+            return _emit_error(msg, error="sudo_error", as_json=as_json, code=proc.returncode or EXIT_FAILURE)
+        detail = raw_stderr or raw_stdout or f"helper exited with status {proc.returncode}"
+        return _emit_error(detail, error="helper_error", as_json=as_json, code=proc.returncode or EXIT_FAILURE)
+
+    if as_json:
+        sys.stdout.write(raw_stdout + "\n")
+        return proc.returncode
+
+    if subcmd == "status" and payload.get("ok"):
+        _print_status(payload)
+    else:
+        _print_action(payload)
+
+    return proc.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
