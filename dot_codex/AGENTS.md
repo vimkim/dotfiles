@@ -5,6 +5,7 @@
 - Ask only when ambiguity changes the outcome, scope, or risk. Resolve routine, reversible details with stated assumptions.
 - Remote Linux server with slow X11 forwarding: never launch GUI programs, even with `DISPLAY` set. Disable browser auto-opening; use headless automation, device-code logins, URLs, file paths, terminal output, or SSH-forwarded local servers.
 - Build every `rm` target from literal paths and `${NAME:?}` expansions (as in `rm -rf "${dir:?}/${name:?}"`); other variables or `$(...)` targets trigger Claude Code's dangerous-rm pause even in bypass mode.
+- Latency budget: the user perceives interactive commands and shell hooks under 100 ms as instant. When optimizing, stop once the measured path is under 100 ms and keep the simpler implementation (for example, tuned Python over a Rust rewrite).
 
 ## Work tracking and next steps
 
