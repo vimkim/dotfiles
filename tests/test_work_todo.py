@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-SOURCE = Path(__file__).resolve().parents[1] / "private_dot_config/my-scripts/bin/executable_work-todo"
+BIN = Path(__file__).resolve().parents[1] / "private_dot_config/my-scripts/bin"
+SOURCE = BIN / "executable_work-todo"
 
 
 class TodoWrapperTests(unittest.TestCase):
@@ -15,6 +16,7 @@ class TodoWrapperTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "work-todo").symlink_to(SOURCE)
+        (self.root / "python-modern").symlink_to(BIN / "executable_python-modern")
         for name in ("todo-today", "todo-3days", "todo-5days"):
             (self.root / name).symlink_to("work-todo")
         fake = self.root / "work-tracker"

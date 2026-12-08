@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python-modern
 """Land a Tier 1 task branch on its destination branch, one integration at a time.
 
 Run it from the task worktree after the task commits are reviewed. The whole

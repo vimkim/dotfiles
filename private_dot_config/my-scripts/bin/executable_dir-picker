@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python-modern
 """Pick an immediate child directory by modification time; print its absolute path."""
 
 import argparse

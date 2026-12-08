@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python-modern
 """Label unnamed Herdr panes with their agent names; preserve existing labels."""
 
 import json

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python-modern
 """Compatibility for callers of the old Python script path."""
 import os
 from pathlib import Path

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python-modern
 """Compare installed user skill folders with a portable chezmoi inventory."""
 
 import argparse

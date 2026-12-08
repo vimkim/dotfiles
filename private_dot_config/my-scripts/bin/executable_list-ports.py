@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python-modern
 """Interactively find listening ports with ss and fzf."""
 
 from __future__ import annotations
