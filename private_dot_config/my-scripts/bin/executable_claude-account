@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Optional
 import urllib.error
 import urllib.request
 
@@ -72,7 +73,7 @@ def slot_file(slot: int) -> Path:
     return accounts_dir() / f"ai{slot}.json"
 
 
-def stored_slot(stem: str, prefix: str = "ai") -> int | None:
+def stored_slot(stem: str, prefix: str = "ai") -> Optional[int]:
     number = stem[len(prefix):] if stem.startswith(prefix) else None
     if number and number.isascii() and number.isdigit() and number == str(int(number)):
         return int(number)
@@ -358,7 +359,7 @@ def load_permits(now: float) -> dict[str, dict]:
     return active
 
 
-def active_permit(selector: str, now: float) -> dict | None:
+def active_permit(selector: str, now: float) -> Optional[dict]:
     return load_permits(now).get(selector)
 
 
@@ -366,7 +367,7 @@ def save_permits(permits: dict[str, dict]) -> None:
     write_private_json(permits_file(), permits)
 
 
-def slot_policy(slot: int, permits: dict[str, dict]) -> tuple[bool, int | None, str, str | None]:
+def slot_policy(slot: int, permits: dict[str, dict]) -> tuple[bool, Optional[int], str, Optional[str]]:
     selector = slot_selector(slot)
     if selector in MANUAL_ONLY:
         return (False, None, "manual_only", None)
@@ -579,7 +580,7 @@ def report_epoch(value):
     return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() if value else None
 
 
-def format_epoch(value: float | None) -> str | None:
+def format_epoch(value: Optional[float]) -> Optional[str]:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(value)) if value is not None else None
 
 
@@ -594,7 +595,7 @@ def statusline_window(value):
 class UsageObservation:
     remaining: float
     reset: float
-    observed_at: float | None
+    observed_at: Optional[float]
 
 
 def cached_usage(slot: int, credential: str, now: float) -> dict[str, UsageObservation]:
@@ -614,8 +615,8 @@ def cached_usage(slot: int, credential: str, now: float) -> dict[str, UsageObser
 
 @dataclass(frozen=True)
 class Identity:
-    username: str | None
-    credential: str | None
+    username: Optional[str]
+    credential: Optional[str]
 
     @classmethod
     def from_account(cls, account: dict):
@@ -634,8 +635,8 @@ class AccountUsage:
     identity: Identity
     remaining: tuple
     source: str
-    observed_at: float | None
-    unavailable: str | None = None
+    observed_at: Optional[float]
+    unavailable: Optional[str] = None
 
 
 def numbered_usage_candidates(now: float) -> list[AccountUsage]:
@@ -785,7 +786,7 @@ Use ai-round -- --help to get help from Claude.""")
     run([slot_selector(slot), *args])
 
 
-def observed_account() -> tuple[int, str] | None:
+def observed_account() -> Optional[tuple[int, str]]:
     if any(os.environ.get(name) for name in OVERRIDING_VARS):
         return None
     token = os.environ.get(TOKEN_VAR)
