@@ -55,7 +55,7 @@ and avoids duplicate history hooks. Hook recording preserves the previous comman
 exit status. A failed write is reported and can be retried on a later prompt or
 directory change.
 
-History contains at most 150 unique paths, ordered by their latest recorded visit.
+History contains at most 5000 unique paths, ordered by their latest recorded visit.
 Visit ordering uses a database counter computed under the write lock rather than
 wall-clock timestamps. A visit and retention cleanup commit in one transaction.
 Concurrent shells cannot overwrite an entire history snapshot.
@@ -79,7 +79,7 @@ live database in chezmoi or copy/sync it while it is open. See
 On first initialization, the command imports
 `~/.local/share/nu/dirlog.json` under the same transaction that creates its schema.
 It preserves newest-first order, deduplicates paths, ignores invalid entries,
-and retains up to 150. The original JSON file remains byte-for-byte unchanged as
+and retains up to 5000. The original JSON file remains byte-for-byte unchanged as
 a backup. The database records that initialization is complete; later starts do
 not reimport old entries or resurrect forgotten paths. `dir-history migrate`
 performs this initialization explicitly or reports the completed import.

@@ -76,12 +76,12 @@ class DirectoryHistoryTests(unittest.TestCase):
         self.assertEqual(self.database.stat().st_mode & 0o777, 0o600)
 
     def test_retention_is_part_of_recording(self):
-        paths = [str(self.root / f"older-{number}") for number in range(151)]
+        paths = [str(self.root / f"older-{number}") for number in range(5001)]
         self.seed_legacy(paths)
-        self.assertEqual(self.paths(), paths[:150])
+        self.assertEqual(self.paths(), paths[:5000])
         newest = self.directory("newest")
         self.ok("record", "--", newest)
-        self.assertEqual(self.paths(), [newest, *paths[:149]])
+        self.assertEqual(self.paths(), [newest, *paths[:4999]])
 
     def test_bad_legacy_and_database_errors_preserve_data(self):
         self.legacy.parent.mkdir(parents=True)

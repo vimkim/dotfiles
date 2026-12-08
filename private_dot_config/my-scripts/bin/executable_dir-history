@@ -15,7 +15,7 @@ import sys
 import time
 
 
-LIMIT = 150
+LIMIT = 5000
 SCHEMA_VERSION = 1
 
 
