@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python-modern
 """Sorted eza presets with terminal-aware paging or a 70%-screen preview."""
 
 # Shell `cl` and `ch` run ls-one-page after every jump. Keep module-level imports

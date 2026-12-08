@@ -2,7 +2,14 @@
 # Interpreter for my-scripts (`#!/usr/bin/env python-modern`): run on Python >= 3.12
 # even inside projects whose python3 is older (for example a 3.9 virtualenv).
 # exec keeps the caller's PID and leaves no wrapper process behind.
+# The resolved path is cached because `uv python find` costs 40-100 ms per call;
+# a cached path that is no longer executable (uv removed it) is resolved again.
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/python-modern/interpreter"
+if [ -r "$cache" ] && IFS= read -r py <"$cache" && [ -x "$py" ]; then
+    exec "$py" "$@"
+fi
 if command -v uv >/dev/null 2>&1 && py=$(uv python find --no-project '>=3.12' 2>/dev/null); then
+    { mkdir -p "${cache%/*}" && printf '%s\n' "$py" >"$cache.$$" && mv -f "$cache.$$" "$cache"; } 2>/dev/null
     exec "$py" "$@"
 fi
 exec python3 "$@"

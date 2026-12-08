@@ -33,6 +33,7 @@ class ListingTests(unittest.TestCase):
         self.bin.mkdir()
         shutil.copyfile(SOURCE / "executable_ls-by-name", self.bin / "ls-by-name")
         (self.bin / "ls-by-name").chmod(0o755)
+        (self.bin / "python-modern").symlink_to(SOURCE / "executable_python-modern")
         for name in NAMES[1:]:
             (self.bin / name).symlink_to((SOURCE / f"symlink_{name}").read_text().strip())
         self.data = self.root / "data"
@@ -123,6 +124,7 @@ class ListingTests(unittest.TestCase):
         isolated = self.root / "isolated-bin"
         isolated.mkdir()
         (isolated / "python3").symlink_to(shutil.which("python3"))
+        (isolated / "python-modern").symlink_to(SOURCE / "executable_python-modern")
         env = {**self.env, "PATH": str(isolated)}
         missing = self.run_listing("ls-by-name", env=env)
         self.assertEqual(missing.returncode, 127)
@@ -321,6 +323,7 @@ class ListingTests(unittest.TestCase):
         isolated.mkdir()
         for program in ("python3", "ls"):
             (isolated / program).symlink_to(shutil.which(program))
+        (isolated / "python-modern").symlink_to(SOURCE / "executable_python-modern")
         env = {**self.env, "PATH": str(isolated)}
         directory = self.many_recent_entries(20)
         output = self.terminal_listing([str(self.bin / "ls-one-page"), str(directory)], False, env=env)
