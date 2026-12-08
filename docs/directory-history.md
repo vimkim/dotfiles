@@ -50,10 +50,13 @@ The database is
 Bash records the current directory before each prompt when it has changed;
 intermediate changes inside a single command are not recorded. Zsh uses directory
 change hooks and records the initial directory before its first prompt. Nushell
-uses its PWD environment-change hook. Reloading adapters preserves unrelated hooks
-and avoids duplicate history hooks. Hook recording preserves the previous command's
-exit status. A failed write is reported and can be retried on a later prompt or
-directory change.
+uses its PWD environment-change hook and records in a background job, so the prompt
+never waits for Python or the disk. Its failures are printed when the job ends.
+Directory changes made in quick succession can commit out of order, and exiting
+Nushell immediately after a change can drop that visit. Reloading adapters
+preserves unrelated hooks and avoids duplicate history hooks. Hook recording
+preserves the previous command's exit status. A failed write is reported and can
+be retried on a later prompt or directory change.
 
 History contains at most 5000 unique paths, ordered by their latest recorded visit.
 Visit ordering uses a database counter computed under the write lock rather than
@@ -66,6 +69,20 @@ setup contention for a bounded interval. A persistently busy database produces a
 error, rather than silently dropping or resetting history. A Bash/Zsh hook that
 cannot record a visit leaves its last-recorded marker unchanged so it can retry.
 No transaction remains open while fzf or a confirmation prompt waits for input.
+
+Shell hooks call `record` on every directory change, so the hot paths avoid
+startup and disk-sync costs:
+
+- `record`, `list`, and `pick` in the forms the adapters use skip argparse and
+  import only `os`, `sys`, `sqlite3`, and the modules they need.
+- Connections use `synchronous=NORMAL`, which in WAL mode syncs only at
+  checkpoints. A power loss can drop the most recent visits but leaves the
+  database consistent.
+- With Python 3.12 or newer, `record` and the plain picker leave the WAL in place
+  when they close instead of checkpointing, syncing, and deleting it. SQLite's
+  automatic checkpoint (about every 1000 WAL pages) and every other command,
+  such as `vh` (`list`) or `chf` (`forget`), fold the WAL back into the main file.
+  Recent visits can live only in `history.sqlite3-wal` until then.
 Pruning removes only entries whose visit order has not changed since the scan.
 Normal `ch` (`dir-history pick`) silently prunes missing directories once per local
 day using `last_prune_date` in the `metadata` table; manual `chp` (`prune`) also
@@ -74,7 +91,8 @@ the picker skips pruning for that call and retries on the next `ch`.
 
 Keep this database on local storage on each host. WAL is intended for processes
 on the same host, and its `-wal` and `-shm` files belong to SQLite. Do not put the
-live database in chezmoi or copy/sync it while it is open. See
+live database in chezmoi or copy/sync it while it is open. To back it up, run
+`dir-history list --json` first (it checkpoints the WAL) or use `sqlite3 .backup`. See
 [SQLite WAL](https://www.sqlite.org/wal.html) and the
 [XDG state-directory specification](https://specifications.freedesktop.org/basedir/latest/).
 

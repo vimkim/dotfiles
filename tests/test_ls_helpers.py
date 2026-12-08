@@ -383,5 +383,34 @@ class ListingTests(unittest.TestCase):
                                         for line in output.splitlines()[:-1]), output)
 
 
+class HelperOptionParsingTests(unittest.TestCase):
+    def test_fast_parser_matches_argparse_known_args(self):
+        import contextlib
+        import importlib.machinery
+        import importlib.util
+        import io
+        import itertools
+
+        loader = importlib.machinery.SourceFileLoader("ls_by_name", str(SOURCE / "executable_ls-by-name"))
+        spec = importlib.util.spec_from_loader("ls_by_name", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        parser = module.helper_parser("ls-one-page", "test")
+        tokens = ["--", "-r", "--reverse", "--no-pager", "-?", "--help", "-1", "-T", "-", "",
+                  "dir", "--sort=name", "--rev", "-x y", "--reverse=x", "--no-pager=1"]
+        for length in range(4):
+            for raw in itertools.product(tokens, repeat=length):
+                arguments = module.expand_short_options(list(raw))
+                fast = module.parse_helper_options(arguments)
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        expected, forwarded = parser.parse_known_args(arguments)
+                except SystemExit:
+                    self.assertIsNone(fast, raw)
+                    continue
+                self.assertIsNotNone(fast, raw)
+                self.assertEqual((vars(fast[0]), fast[1]), (vars(expected), forwarded), raw)
+
+
 if __name__ == "__main__":
     unittest.main()

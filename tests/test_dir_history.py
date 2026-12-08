@@ -312,6 +312,23 @@ class DirectoryHistoryTests(unittest.TestCase):
                 env={**self.env, "FZF_DEFAULT_OPTS": "--filter=/"})
         self.assertEqual(self.paths(), protected)
 
+    def test_shell_hot_paths_skip_heavy_imports_and_keep_wal(self):
+        path = self.directory("light")
+        for args in (["record", "--", path], ["list", "--json"]):
+            result = subprocess.run([sys.executable, "-X", "importtime", str(self.command), *args],
+                                    env=self.env, cwd=self.root, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            imported = {line.rsplit("|", 1)[-1].strip() for line in result.stderr.decode().splitlines()}
+            self.assertFalse(imported & {"argparse", "subprocess", "shutil", "pathlib"}, args)
+        self.assertEqual(self.paths(), [path])
+        # list checkpoints on close; record leaves the WAL for the next run when supported.
+        self.ok("record", "--", path)
+        wal = self.database.with_name(self.database.name + "-wal")
+        if hasattr(sqlite3.Connection, "setconfig"):
+            self.assertTrue(wal.exists())
+        self.paths()
+        self.assertFalse(wal.exists())
+
     def test_xdg_default_and_relative_value_follow_specification(self):
         self.ok("list", "--json", env={**self.env, "XDG_STATE_HOME": "relative-state"})
         self.assertTrue((self.home / ".local/state/dir-history/history.sqlite3").exists())
@@ -347,6 +364,8 @@ class DirectoryHistoryTests(unittest.TestCase):
                 f'source {json.dumps(str(adapter))}; source {json.dumps(str(adapter))}; '
                 '$env.LAST_EXIT_CODE = 17; '
                 'for hook in $env.config.hooks.env_change.PWD { do --env $hook "before" $env.TARGET }; '
+                # Recording runs in a background job that exiting would kill.
+                'while (job list | is-not-empty) { sleep 10ms }; '
                 '{count: ($env.config.hooks.env_change.PWD | length), '
                 'status: $env.LAST_EXIT_CODE, unrelated: $env.UNRELATED_HOOK} | to json --raw')
         result = subprocess.run(["nu", "--no-config-file", "-c", code],

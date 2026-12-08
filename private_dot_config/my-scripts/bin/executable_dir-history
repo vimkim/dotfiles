@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
 """Shared directory history for Bash, Zsh, and Nushell."""
 
-import argparse
-from contextlib import contextmanager
+# Shell hooks run `record` on every directory change. Keep module-level imports to
+# what that path needs; import argparse, json, shutil, and subprocess where used.
 import errno
-import json
 import os
-from pathlib import Path
-import shutil
 import sqlite3
 import stat
-import subprocess
 import sys
 import time
 
@@ -21,8 +17,9 @@ SCHEMA_VERSION = 1
 
 def state_directory():
     configured = os.environ.get("XDG_STATE_HOME", "")
-    base = Path(configured) if os.path.isabs(configured) else Path.home() / ".local/state"
-    return base / "dir-history"
+    base = configured if os.path.isabs(configured) else os.path.join(
+        os.path.expanduser("~"), ".local/state")
+    return os.path.join(base, "dir-history")
 
 
 def absolute_path(value):
@@ -32,14 +29,38 @@ def absolute_path(value):
 
 
 def is_sqlite_busy(error):
-    return (getattr(error, "sqlite_errorcode", 0) & 0xff) == sqlite3.SQLITE_BUSY
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is None:  # Python < 3.11 exposes only the message.
+        return str(error).startswith("database is locked")
+    return code & 0xff == getattr(sqlite3, "SQLITE_BUSY", 5)
+
+
+class Transaction:
+    """BEGIN IMMEDIATE ... COMMIT, rolling back on any error (avoids importing contextlib)."""
+
+    def __init__(self, db):
+        self.db = db
+
+    def __enter__(self):
+        self.db.execute("BEGIN IMMEDIATE")
+
+    def __exit__(self, kind, value, traceback):
+        if kind is None:
+            try:
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
+        else:
+            self.db.rollback()
+        return False
 
 
 class History:
-    def __init__(self):
+    def __init__(self, keep_wal=False):
         directory = state_directory()
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        filename = directory / "history.sqlite3"
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        filename = os.path.join(directory, "history.sqlite3")
         try:
             descriptor = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
@@ -48,6 +69,7 @@ class History:
             os.close(descriptor)
         self.db = sqlite3.connect(filename, timeout=0.5, isolation_level=None)
         try:
+            self.relax_durability(keep_wal)
             deadline = time.monotonic() + 0.5
             while True:
                 try:
@@ -64,6 +86,19 @@ class History:
 
     def close(self):
         self.db.close()
+
+    def relax_durability(self, keep_wal):
+        """Avoid fsync on the hot paths; a power loss may drop recent visits, not data.
+
+        In WAL mode, synchronous=NORMAL syncs only at checkpoints. Closing the last
+        connection would still checkpoint, sync, and delete the WAL, so the next run
+        recreates and syncs it again. Hot paths (keep_wal) leave the WAL in place;
+        SQLite's automatic checkpoint and every other command fold it back.
+        """
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        option = getattr(sqlite3, "SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE", None)
+        if keep_wal and option is not None and hasattr(self.db, "setconfig"):  # Python 3.12+
+            self.db.setconfig(option, True)
 
     def configure(self):
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
@@ -84,15 +119,8 @@ class History:
         # An incompatible or damaged database must fail instead of being reset.
         self.db.execute("SELECT path, visit_order FROM directories LIMIT 0")
 
-    @contextmanager
     def transaction(self):
-        self.db.execute("BEGIN IMMEDIATE")
-        try:
-            yield
-            self.db.commit()
-        except BaseException:
-            self.db.rollback()
-            raise
+        return Transaction(self.db)
 
     def initialize(self):
         with self.transaction():
@@ -118,9 +146,12 @@ class History:
 
     @staticmethod
     def legacy_paths():
-        legacy = Path.home() / ".local/share/nu/dirlog.json"
+        import json
+
+        legacy = os.path.join(os.path.expanduser("~"), ".local/share/nu/dirlog.json")
         try:
-            raw = legacy.read_text()
+            with open(legacy) as source:
+                raw = source.read()
         except FileNotFoundError:
             return []
         try:
@@ -217,16 +248,19 @@ def pick_rows(rows, multi=False, header="Directory history (Enter=cd, Ctrl-C=can
     if not rows:
         print("No directory history found.", file=sys.stderr)
         return []
-    fzf = shutil.which("fzf")
-    if not fzf:
-        raise FileNotFoundError("fzf is required for directory history selection")
-    result = subprocess.run(
-        [fzf, "--read0", "--print0", "--no-print-query", "--no-expect", "--no-tac",
-         "--no-sort", "--multi" if multi else "--no-multi", "--height=60%", "--reverse",
-         "--delimiter=\t", "--with-nth=2..", "--nth=1..", "--accept-nth=1", "--header=" + header],
-        input=b"".join(os.fsencode(f"{index}\t{display_text(path)}") + b"\0"
-                       for index, (path, _) in enumerate(rows)), stdout=subprocess.PIPE,
-    )
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["fzf", "--read0", "--print0", "--no-print-query", "--no-expect", "--no-tac",
+             "--no-sort", "--multi" if multi else "--no-multi", "--height=60%", "--reverse",
+             "--delimiter=\t", "--with-nth=2..", "--nth=1..", "--accept-nth=1", "--header=" + header],
+            input=b"".join(os.fsencode(f"{index}\t{display_text(path)}") + b"\0"
+                           for index, (path, _) in enumerate(rows)), stdout=subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        # subprocess searches PATH itself; this avoids importing shutil for which().
+        raise FileNotFoundError("fzf is required for directory history selection") from None
     if result.returncode in (1, 130, -2):
         return []
     if result.returncode:
@@ -250,7 +284,7 @@ def missing_directory(path):
 def protected_path(path):
     full = os.path.realpath(path)
     cwd = os.path.realpath(os.getcwd())
-    return full in (os.path.sep, os.path.realpath(Path.home())) or os.path.commonpath([full, cwd]) == full
+    return full in (os.path.sep, os.path.realpath(os.path.expanduser("~"))) or os.path.commonpath([full, cwd]) == full
 
 
 def trash_rows(history, rows):
@@ -263,6 +297,9 @@ def trash_rows(history, rows):
     if sys.stdin.readline().strip().lower() != "y":
         print("Delete cancelled.", file=sys.stderr)
         return
+    import shutil
+    import subprocess
+
     gio = shutil.which("gio")
     trash_put = shutil.which("trash-put")
     failures = []
@@ -292,15 +329,45 @@ def trash_rows(history, rows):
 def emit(paths, args):
     if getattr(args, "output", None):
         # Compatibility with old Bash/Zsh adapters that expect a raw temporary file.
-        Path(args.output).write_bytes(os.fsencode(paths[0]) if paths else b"")
+        with open(args.output, "wb") as output:
+            output.write(os.fsencode(paths[0]) if paths else b"")
     elif args.json:
+        import json
+
         print(json.dumps((paths[0] if paths else None) if args.command == "pick" else paths))
     else:
         separator = b"\0" if args.null else b"\n"
         sys.stdout.buffer.write(b"".join(os.fsencode(path) + separator for path in paths))
 
 
-def main():
+class Arguments:
+    def __init__(self, **values):
+        self.__dict__.update(values)
+
+
+def adapter_arguments(argv):
+    """Parse the shell adapters' frequent exact forms without building argparse.
+
+    Anything else, including help and every error, goes through argparse.
+    """
+    if argv[:1] == ["record"] and (len(argv) == 3 and argv[1] == "--"
+                                   or len(argv) == 2 and not argv[1].startswith("-")):
+        path = argv[-1]
+        if os.path.isabs(path):
+            return Arguments(command="record", path=path)
+    elif argv[:1] in (["list"], ["pick"]) and len(argv) <= 2:
+        flag = argv[1] if len(argv) == 2 else None
+        if flag in (None, "--json", "--null"):
+            values = {"command": argv[0], "json": flag == "--json", "null": flag == "--null"}
+            if argv[0] == "pick":
+                values.update(forget=False, delete=False, prune=False, output=None)
+            return Arguments(**values)
+    return None
+
+
+def parse_arguments():
+    import argparse
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     record = commands.add_parser("record", help="record one directory visit")
@@ -320,8 +387,14 @@ def main():
     forget.add_argument("paths", nargs="+", type=absolute_path)
     commands.add_parser("prune", help="remove missing directory entries")
     commands.add_parser("migrate", help="initialize and import legacy JSON once, preserving the original")
-    args = parser.parse_args()
-    history = History()
+    return parser.parse_args()
+
+
+def main():
+    args = adapter_arguments(sys.argv[1:]) or parse_arguments()
+    # Shell adapters run these on every directory change and every `ch`.
+    history = History(keep_wal=args.command == "record" or args.command == "pick" and not (
+        args.forget or args.delete or args.prune))
     try:
         if args.command == "record":
             history.record(args.path)

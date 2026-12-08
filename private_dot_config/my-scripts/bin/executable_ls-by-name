@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Sorted eza presets with terminal-aware paging or a 70%-screen preview."""
 
-import argparse
+# Shell `cl` and `ch` run ls-one-page after every jump. Keep module-level imports
+# to the listing path; import argparse, shutil, and signal where used.
 import os
-from pathlib import Path
 import re
-import shutil
-import signal
 import subprocess
 import sys
 import unicodedata
@@ -272,10 +270,50 @@ def exit_status(code):
     return 128 - code if code < 0 else code
 
 
-def main():
-    name = Path(sys.argv[0]).name
-    preview = name in PREVIEW_COMMANDS
-    options, descending, description = PRESETS[name]
+def which(name):
+    """shutil.which for a bare command name, without importing shutil."""
+    for directory in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        path = os.path.join(directory, name)
+        if os.access(path, os.X_OK) and not os.path.isdir(path):
+            return path
+    return None
+
+
+HELPER_OPTIONS = {"--no-pager": "no_pager", "-r": "reverse", "--reverse": "reverse",
+                  "--help": "help", "-?": "help"}
+
+
+class HelperArguments:
+    def __init__(self, no_pager=False, reverse=False, help=False):
+        self.no_pager = no_pager
+        self.reverse = reverse
+        self.help = help
+
+
+def parse_helper_options(arguments):
+    """Match argparse.parse_known_args for the helper flags without importing argparse.
+
+    Flags count only before the first '--'; everything else is forwarded in order.
+    Returns None for an attached value such as --reverse=x, which argparse rejects.
+    """
+    values = {}
+    forwarded = []
+    for index, argument in enumerate(arguments):
+        if argument == "--":
+            forwarded.extend(arguments[index:])
+            break
+        if argument in HELPER_OPTIONS:
+            values[HELPER_OPTIONS[argument]] = True
+        elif argument.split("=", 1)[0] in HELPER_OPTIONS:
+            return None
+        else:
+            forwarded.append(argument)
+    return HelperArguments(**values), forwarded
+
+
+def helper_parser(name, description):
+    import argparse
+
     parser = argparse.ArgumentParser(
         prog=name,
         add_help=False,
@@ -288,10 +326,21 @@ def main():
                         help="print all entries directly, even in a terminal")
     parser.add_argument("-r", "--reverse", action="store_true", help="reverse this helper's default order")
     parser.add_argument("--help", "-?", action="store_true", help="show helper and eza help")
-    args, forwarded = parser.parse_known_args(expand_short_options(sys.argv[1:]))
-    eza = shutil.which("eza")
+    return parser
+
+
+def main():
+    name = os.path.basename(sys.argv[0])
+    preview = name in PREVIEW_COMMANDS
+    options, descending, description = PRESETS[name]
+    arguments = expand_short_options(sys.argv[1:])
+    parsed = parse_helper_options(arguments)
+    if parsed is None:
+        parsed = helper_parser(name, description).parse_known_args(arguments)
+    args, forwarded = parsed
+    eza = which("eza")
     if args.help:
-        parser.print_help()
+        helper_parser(name, description).print_help()
         if eza:
             print("\neza options:", flush=True)
             return exit_status(subprocess.call([eza, "--help"]))
@@ -300,7 +349,7 @@ def main():
         print(f"{name}: eza is required; install eza and retry.", file=sys.stderr)
         return 127
 
-    less = shutil.which("less")
+    less = which("less")
     page = (
         not preview
         and not args.no_pager
@@ -312,6 +361,8 @@ def main():
     try:
         size = os.get_terminal_size(sys.stdout.fileno())
     except OSError:
+        import shutil
+
         size = shutil.get_terminal_size()
     # Zero dimensions occur in newly created PTYs.
     size = os.terminal_size((size.columns or 80, size.lines or 24))
@@ -323,7 +374,7 @@ def main():
             command.extend(["--no-user", "--no-permissions", "--git", "--classify=always",
                             "--time-style=relative", "--icons=auto"])
     else:
-        ls = shutil.which("ls")
+        ls = which("ls")
         if not ls:
             print(f"{name}: eza or ls is required.", file=sys.stderr)
             return 127
@@ -349,6 +400,8 @@ def main():
     if not page:
         # Preserve the real stdout descriptor, including pipes from any shell.
         os.execv(command[0], command)
+
+    import signal
 
     # User LESS settings must not disable wrapping or short-output auto-exit.
     pager_env = os.environ.copy()
@@ -376,5 +429,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         sys.exit(130)
     except OSError as error:
-        print(f"{Path(sys.argv[0]).name}: {error}", file=sys.stderr)
+        print(f"{os.path.basename(sys.argv[0])}: {error}", file=sys.stderr)
         sys.exit(1)

@@ -1,11 +1,18 @@
 # Shell adapter for the shared dir-history command and SQLite store.
 
-def --env _dir_history_record [directory: string] {
-  let previous_status = ($env.LAST_EXIT_CODE? | default 0)
+def _dir_history_record_now [directory: string] {
   try {
     let result = (^dir-history record -- $directory | complete)
     if $result.exit_code != 0 { print -e ($result.stderr | str trim) }
   } catch {|error| print -e $error.msg }
+}
+
+# Record in a background job so a busy machine or slow disk never delays the prompt.
+# Rapid changes may commit out of order; exiting the shell at once may drop the last visit.
+def --env _dir_history_record [directory: string] {
+  let previous_status = ($env.LAST_EXIT_CODE? | default 0)
+  # --auto-kill: `exit` must not warn about an in-flight record.
+  job spawn --auto-kill --description "dir-history record" { _dir_history_record_now $directory } | ignore
   $env.LAST_EXIT_CODE = $previous_status
 }
 
