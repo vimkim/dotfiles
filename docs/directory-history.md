@@ -9,7 +9,7 @@ Nushell.
 
 | Command | Behavior |
 | --- | --- |
-| `ch` | Pick a visited directory with fzf, enter it, and list its contents. |
+| `ch` | Pick a visited directory with fzf (auto-pruning missing entries once per local day), enter it, and list its contents. |
 | `ch --forget`, `chf` | Pick one or more paths to remove from history only. |
 | `ch --delete`, `chd` | Pick directories, confirm, then move them to trash. |
 | `ch --prune`, `chp` | Remove missing directories from history. |
@@ -67,6 +67,10 @@ error, rather than silently dropping or resetting history. A Bash/Zsh hook that
 cannot record a visit leaves its last-recorded marker unchanged so it can retry.
 No transaction remains open while fzf or a confirmation prompt waits for input.
 Pruning removes only entries whose visit order has not changed since the scan.
+Normal `ch` (`dir-history pick`) silently prunes missing directories once per local
+day using `last_prune_date` in the `metadata` table; manual `chp` (`prune`) also
+updates that date. If the database is temporarily write-locked during auto-prune,
+the picker skips pruning for that call and retries on the next `ch`.
 
 Keep this database on local storage on each host. WAL is intended for processes
 on the same host, and its `-wal` and `-shm` files belong to SQLite. Do not put the

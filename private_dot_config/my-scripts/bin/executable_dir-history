@@ -31,6 +31,10 @@ def absolute_path(value):
     return value
 
 
+def is_sqlite_busy(error):
+    return (getattr(error, "sqlite_errorcode", 0) & 0xff) == sqlite3.SQLITE_BUSY
+
+
 class History:
     def __init__(self):
         directory = state_directory()
@@ -51,8 +55,7 @@ class History:
                     break
                 except sqlite3.OperationalError as error:
                     # journal_mode can return BUSY immediately during concurrent startup.
-                    busy = (getattr(error, "sqlite_errorcode", 0) & 0xff) == sqlite3.SQLITE_BUSY
-                    if not busy or time.monotonic() >= deadline:
+                    if not is_sqlite_busy(error) or time.monotonic() >= deadline:
                         raise
                     time.sleep(0.01)
         except BaseException:
@@ -168,6 +171,39 @@ class History:
             before = self.db.total_changes
             self.db.executemany("DELETE FROM directories WHERE path=? AND visit_order=?", rows)
             return self.db.total_changes - before
+
+    def metadata_value(self, key):
+        row = self.db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def prune(self, mark_date=None):
+        stale = [row for row in self.rows() if missing_directory(row[0])]
+        if not stale and mark_date is None:
+            return 0
+        with self.transaction():
+            removed = 0
+            if stale:
+                before = self.db.total_changes
+                self.db.executemany("DELETE FROM directories WHERE path=? AND visit_order=?", stale)
+                removed = self.db.total_changes - before
+            if mark_date is not None:
+                self.db.execute(
+                    "INSERT INTO metadata(key, value) VALUES ('last_prune_date', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (mark_date,),
+                )
+        return removed
+
+    def auto_prune_daily(self):
+        today = time.strftime("%Y-%m-%d")
+        if self.metadata_value("last_prune_date") == today:
+            return 0
+        try:
+            return self.prune(mark_date=today)
+        except sqlite3.OperationalError as error:
+            if is_sqlite_busy(error):
+                return 0
+            raise
 
 
 def display_text(value):
@@ -295,19 +331,22 @@ def main():
         elif args.command == "forget":
             print(f"Forgot {history.forget(args.paths)} path(s).", file=sys.stderr)
         elif args.command == "prune" or (args.command == "pick" and args.prune):
-            stale = [row for row in history.rows() if missing_directory(row[0])]
-            print(f"Pruned {history.forget_rows(stale)} stale path(s).", file=sys.stderr)
+            removed = history.prune(mark_date=time.strftime("%Y-%m-%d"))
+            print(f"Pruned {removed} stale path(s).", file=sys.stderr)
         elif args.command == "list":
             emit([path for path, _ in history.rows()], args)
         else:
-            rows = history.rows()
             if args.forget:
+                rows = history.rows()
                 selected = pick_rows(rows, multi=True, header="Directory history (TAB=multi, Enter=forget selected)")
                 print(f"Forgot {history.forget([path for path, _ in selected])} path(s).", file=sys.stderr)
             elif args.delete:
+                rows = history.rows()
                 trash_rows(history, pick_rows(rows, multi=True,
                            header="Directory history (TAB=multi, Enter=trash selected dirs)"))
             else:
+                history.auto_prune_daily()
+                rows = history.rows()
                 selected = pick_rows(rows)
                 if selected and missing_directory(selected[0][0]):
                     history.forget_rows(selected)

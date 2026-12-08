@@ -194,6 +194,84 @@ class DirectoryHistoryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(self.paths(), [kept])
 
+    def test_pick_auto_prunes_once_per_day_silently(self):
+        today = time.strftime("%Y-%m-%d")
+        fzf_input = self.root / "fzf-input"
+        fzf = self.bin / "fzf"
+        fzf.write_text(f'#!{sys.executable}\nimport os,pathlib,sys\n'
+                       'pathlib.Path(os.environ["FZF_INPUT"]).write_bytes(sys.stdin.buffer.read())\n'
+                       'sys.stdout.buffer.write(b"0\\0")\n')
+        fzf.chmod(0o755)
+        env = {**self.env, "FZF_INPUT": str(fzf_input)}
+
+        def last_prune_date():
+            with sqlite3.connect(self.database) as db:
+                row = db.execute("SELECT value FROM metadata WHERE key='last_prune_date'").fetchone()
+                return row[0] if row else None
+
+        def set_last_prune_date(value):
+            with sqlite3.connect(self.database) as db:
+                db.execute("UPDATE metadata SET value=? WHERE key='last_prune_date'", (value,))
+
+        # Case A: first pick of the day silently prunes missing paths and records today's date.
+        kept = self.directory("kept")
+        stale1 = self.directory("stale1")
+        self.ok("record", "--", kept)
+        self.ok("record", "--", stale1)
+        Path(stale1).rmdir()
+        result = self.ok("pick", "--null", env=env)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, os.fsencode(kept) + b"\0")
+        self.assertEqual(self.paths(), [kept])
+        self.assertNotIn(os.fsencode(stale1), fzf_input.read_bytes())
+        self.assertEqual(last_prune_date(), today)
+
+        # Case B: second pick on the same day does not re-prune.
+        stale2 = self.directory("stale2")
+        self.ok("record", "--", stale2)
+        self.ok("record", "--", kept)
+        Path(stale2).rmdir()
+        result = self.ok("pick", "--null", env=env)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, os.fsencode(kept) + b"\0")
+        self.assertEqual(self.paths(), [kept, stale2])
+
+        # Case C: on a new day, pick prunes stale2 silently and updates last_prune_date.
+        set_last_prune_date("2000-01-01")
+        result = self.ok("pick", "--null", env=env)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, os.fsencode(kept) + b"\0")
+        self.assertEqual(self.paths(), [kept])
+        self.assertEqual(last_prune_date(), today)
+
+        # Case D: manual prune also marks today's date.
+        set_last_prune_date("2000-01-01")
+        self.ok("prune")
+        self.assertEqual(last_prune_date(), today)
+
+        # Case E: if DB is write-locked, pick skips auto-prune without failing and retries next pick.
+        set_last_prune_date("2000-01-01")
+        stale3 = self.directory("stale3")
+        self.ok("record", "--", stale3)
+        self.ok("record", "--", kept)
+        Path(stale3).rmdir()
+        lock_db = sqlite3.connect(self.database, isolation_level=None)
+        try:
+            lock_db.execute("BEGIN IMMEDIATE")
+            result = self.ok("pick", "--null", env=env)
+            self.assertEqual(result.stderr, b"")
+            self.assertEqual(result.stdout, os.fsencode(kept) + b"\0")
+            self.assertEqual(self.paths(), [kept, stale3])
+            self.assertEqual(last_prune_date(), "2000-01-01")
+        finally:
+            lock_db.rollback()
+            lock_db.close()
+        result = self.ok("pick", "--null", env=env)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, os.fsencode(kept) + b"\0")
+        self.assertEqual(self.paths(), [kept])
+        self.assertEqual(last_prune_date(), today)
+
     @unittest.skipUnless(shutil.which("fzf"), "requires fzf")
     def test_picker_preserves_path_bytes_ignores_ui_overrides_and_handles_cancel(self):
         path = self.directory(" 한글 space\ttab\nnewline\n")
