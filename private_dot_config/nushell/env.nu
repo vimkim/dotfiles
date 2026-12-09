@@ -21,3 +21,18 @@ $env.CLAUDE_CODE_SHELL = (
 
 # CUBRID engine checkout that cubrid-tcr check reads for fix commits.
 $env.TCR_ENGINE_REPO = ($env.HOME | path join gh/cb/develop)
+
+# Share a single Playwright-cached Chromium binary across docserve-check and archify.
+let pw_chromium_wrapper = ($env.HOME | path join '.local/bin/playwright-chromium')
+let pw_browsers_dir = ($env.PLAYWRIGHT_BROWSERS_PATH? | default ($env.HOME | path join '.cache/ms-playwright'))
+if ($pw_chromium_wrapper | path exists) and ($pw_browsers_dir | path exists) and (
+    (glob ($pw_browsers_dir | path join 'chromium-*/chrome-linux64/chrome') | is-not-empty)
+    or (glob ($pw_browsers_dir | path join 'chromium-*/chrome-linux/chrome') | is-not-empty)
+) {
+    if ($env.SERVE_HTML_CHROMIUM_EXECUTABLE? | is-empty) {
+        $env.SERVE_HTML_CHROMIUM_EXECUTABLE = $pw_chromium_wrapper
+    }
+    if ($env.ARCHIFY_CHROME? | is-empty) {
+        $env.ARCHIFY_CHROME = $pw_chromium_wrapper
+    }
+}

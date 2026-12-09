@@ -1,0 +1,70 @@
+#!/bin/sh
+set -eu
+
+resolve_chromium() {
+    cache_dir="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+    best=""
+    best_rev=-1
+
+    if [ -d "$cache_dir" ]; then
+        for dir in "$cache_dir"/chromium-*; do
+            [ -d "$dir" ] || continue
+            base=${dir##*/}
+            rev=${base#chromium-}
+            case "$rev" in
+                '' | *[!0-9]*) continue ;;
+            esac
+
+            candidate=""
+            for rel in \
+                "chrome-linux64/chrome" \
+                "chrome-linux/chrome" \
+                "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" \
+                "chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+            do
+                if [ -f "$dir/$rel" ] && [ -x "$dir/$rel" ]; then
+                    candidate="$dir/$rel"
+                    break
+                fi
+            done
+            [ -n "$candidate" ] || continue
+
+            if [ "$rev" -gt "$best_rev" ]; then
+                best_rev="$rev"
+                best="$candidate"
+            fi
+        done
+    fi
+
+    if [ -n "$best" ]; then
+        printf '%s\n' "$best"
+        return 0
+    fi
+
+    for cmd in google-chrome google-chrome-stable chromium chromium-browser; do
+        found=$(command -v "$cmd" 2>/dev/null || true)
+        [ -n "$found" ] || continue
+        case "$found" in
+            "$0" | */playwright-chromium) continue ;;
+        esac
+        if [ -f "$found" ] && [ -x "$found" ]; then
+            printf '%s\n' "$found"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+if [ "$#" -eq 1 ] && [ "$1" = "--print-path" ]; then
+    resolve_chromium
+    exit $?
+fi
+
+if ! target=$(resolve_chromium); then
+    printf 'playwright-chromium: no Chromium found in %s or PATH\n' \
+        "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" >&2
+    exit 127
+fi
+
+exec "$target" "$@"

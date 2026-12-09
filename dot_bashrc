@@ -27,6 +27,20 @@ if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]; then
     export CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0
 fi
 export TCR_ENGINE_REPO="$HOME/gh/cb/develop"
+
+# Share a single Playwright-cached Chromium binary across docserve-check and archify.
+if [ -x "$HOME/.local/bin/playwright-chromium" ]; then
+    for _pw_chrome in "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux64/chrome \
+        "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux/chrome; do
+        if [ -x "$_pw_chrome" ]; then
+            export SERVE_HTML_CHROMIUM_EXECUTABLE="${SERVE_HTML_CHROMIUM_EXECUTABLE:-$HOME/.local/bin/playwright-chromium}"
+            export ARCHIFY_CHROME="${ARCHIFY_CHROME:-$HOME/.local/bin/playwright-chromium}"
+            break
+        fi
+    done
+    unset _pw_chrome
+fi
+
 export HOMEBREW_PREFIX="/home/linuxbrew/.linuxbrew"
 export HOMEBREW_CELLAR="/home/linuxbrew/.linuxbrew/Cellar"
 export HOMEBREW_REPOSITORY="/home/linuxbrew/.linuxbrew/Homebrew"

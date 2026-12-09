@@ -32,3 +32,16 @@ if [ -d "$HOME/.local/share/mise/shims" ]; then
         *) export PATH="$HOME/.local/share/mise/shims:$PATH" ;;
     esac
 fi
+
+# Share a single Playwright-cached Chromium binary across docserve-check and archify.
+if [ -x "$HOME/.local/bin/playwright-chromium" ]; then
+    for _pw_chrome in "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux64/chrome \
+        "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux/chrome; do
+        if [ -x "$_pw_chrome" ]; then
+            export SERVE_HTML_CHROMIUM_EXECUTABLE="${SERVE_HTML_CHROMIUM_EXECUTABLE:-$HOME/.local/bin/playwright-chromium}"
+            export ARCHIFY_CHROME="${ARCHIFY_CHROME:-$HOME/.local/bin/playwright-chromium}"
+            break
+        fi
+    done
+    unset _pw_chrome
+fi

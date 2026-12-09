@@ -23,3 +23,16 @@ unset claude_code_bash
 
 # CUBRID engine checkout that cubrid-tcr check reads for fix commits.
 export TCR_ENGINE_REPO="$HOME/gh/cb/develop"
+
+# Share a single Playwright-cached Chromium binary across docserve-check and archify.
+if [ -x "$HOME/.local/bin/playwright-chromium" ]; then
+    for _pw_chrome in "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux64/chrome(N) \
+        "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux/chrome(N); do
+        if [ -x "$_pw_chrome" ]; then
+            export SERVE_HTML_CHROMIUM_EXECUTABLE="${SERVE_HTML_CHROMIUM_EXECUTABLE:-$HOME/.local/bin/playwright-chromium}"
+            export ARCHIFY_CHROME="${ARCHIFY_CHROME:-$HOME/.local/bin/playwright-chromium}"
+            break
+        fi
+    done
+    unset _pw_chrome
+fi
