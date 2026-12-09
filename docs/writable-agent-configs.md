@@ -10,7 +10,7 @@ paths, internal tool rules, workspace trust, and UI state) on each machine.
 | --- | --- | --- |
 | Claude | `~/.claude/settings.json` | `~/.claude/local-settings.json`, `~/.claude.json`, each repository's `.claude/settings.local.json` |
 | Codex | `~/.codex/config.toml`, `~/.codex/hooks.json` | `~/.codex/local.config.toml`, `~/.codex/rules/default.rules` |
-| Antigravity CLI | `~/.gemini/antigravity-cli/settings.json` (`modify_` script) | `trustedWorkspaces`, `gcp`, and other local keys inside `~/.gemini/antigravity-cli/settings.json` |
+| Antigravity CLI | `~/.gemini/antigravity-cli/settings.json` (`modify_` script), `~/.gemini/config/hooks.json` (`modify_` script) | `trustedWorkspaces`, `gcp`, and other local keys inside `~/.gemini/antigravity-cli/settings.json`; tool-managed hook namespaces (such as `herdr`) inside `~/.gemini/config/hooks.json` |
 
 For Claude and Codex, chezmoi creates the two local files empty when they are
 missing (`create_` sources) and never changes them afterwards.
@@ -20,10 +20,12 @@ permission rules for internal CLIs, `autoMode` rules that name internal
 services, `claudeMdExcludes` for company checkouts, and Codex project trust.
 
 For `~/.gemini/antigravity-cli/settings.json`
-(`dot_gemini/antigravity-cli/modify_private_settings.json`), chezmoi runs a
-`modify_` script instead of managing a static file. The script keeps all
-unmanaged local keys on disk (`trustedWorkspaces`, `gcp`, etc.) untouched while
-ensuring shared keys match the repository.
+(`dot_gemini/antigravity-cli/modify_private_settings.json`) and
+`~/.gemini/config/hooks.json` (`dot_gemini/config/modify_hooks.json`), chezmoi
+runs a `modify_` script instead of managing a static file. The scripts keep all
+unmanaged local keys on disk (`trustedWorkspaces`, `gcp`, tool-managed hook
+namespaces such as `herdr`, etc.) untouched while ensuring shared keys (such as
+`herdr-commander`) match the repository.
 
 ## Where the tools write
 

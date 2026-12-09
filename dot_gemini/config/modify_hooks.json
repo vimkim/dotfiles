@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Merge shared Antigravity CLI hooks while preserving tool-local hook namespaces."""
+
+import json
+import sys
+
+SHARED_HOOKS = {
+    "herdr-commander": {
+        "SessionStart": [
+            {
+                "command": (
+                    'sh -c \'[ "${HERDR_ENV:-}" = "1" ] && command -v hcmd >/dev/null 2>&1 '
+                    '&& exec hcmd hook session-start --format agy; printf "{}\\n"\''
+                ),
+                "timeout": 5,
+                "type": "command",
+            }
+        ]
+    }
+}
+
+
+def strict_equal(actual: object, expected: object) -> bool:
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        assert isinstance(actual, dict)
+        return actual.keys() == expected.keys() and all(
+            strict_equal(actual[k], expected[k]) for k in expected
+        )
+    if isinstance(expected, list):
+        assert isinstance(actual, list)
+        return len(actual) == len(expected) and all(
+            strict_equal(a, b) for a, b in zip(actual, expected)
+        )
+    return actual == expected
+
+
+def main() -> int:
+    raw = sys.stdin.read()
+    if raw.strip() == "":
+        sys.stdout.write(json.dumps(SHARED_HOOKS, indent=2, ensure_ascii=False) + "\n")
+        return 0
+
+    try:
+        existing = json.loads(raw.lstrip("\ufeff"))
+    except json.JSONDecodeError as exc:
+        print(f"modify_hooks.json: invalid existing JSON: {exc}", file=sys.stderr)
+        return 1
+
+    if not isinstance(existing, dict):
+        print("modify_hooks.json: expected JSON object at top level", file=sys.stderr)
+        return 1
+
+    # Preserve exact formatting and tool-local keys (e.g., herdr) when shared entries already match.
+    if all(k in existing and strict_equal(existing[k], v) for k, v in SHARED_HOOKS.items()):
+        sys.stdout.write(raw)
+        return 0
+
+    existing.update(SHARED_HOOKS)
+    sys.stdout.write(json.dumps(existing, indent=2, ensure_ascii=False) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
