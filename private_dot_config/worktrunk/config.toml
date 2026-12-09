@@ -1,0 +1,3 @@
+# Non-CUBRID worktree management (do NOT use mutating wt commands in ~/gh/cb/*; use cubrid-worktree there).
+# For Tier 1 remote landing across parallel agents, keep using git-tier1-land instead of wt merge.
+worktree-path = "{{ repo_path }}/../{{ repo }}-{{ branch | sanitize }}"
