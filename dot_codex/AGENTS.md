@@ -6,6 +6,7 @@
 - Remote Linux server with slow X11 forwarding: never launch GUI programs, even with `DISPLAY` set. Disable browser auto-opening; use headless automation, device-code logins, URLs, file paths, terminal output, or SSH-forwarded local servers.
 - Build every `rm` target from literal paths and `${NAME:?}` expansions (as in `rm -rf "${dir:?}/${name:?}"`); other variables or `$(...)` targets trigger Claude Code's dangerous-rm pause even in bypass mode.
 - Personal CLI tools: prioritize maintainability and code quality over performance; optimize only when explicitly requested, and favor simpler implementations (for example, clean Python over a Rust rewrite or complex fast-paths).
+- Copy-pasteable drafts (messages, comments, emails, prompts): present as plain text without Markdown blockquotes (`>`) so terminal drag-selection does not include leading `|` bars.
 
 ## Work tracking and next steps
 
