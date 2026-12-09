@@ -108,6 +108,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "^(startup|resume|clear|compact|fork)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c '[ \"${HERDR_ENV:-}\" = \"1\" ] && command -v hcmd >/dev/null 2>&1 && exec hcmd hook session-start --format claude; printf \"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"SessionStart\\\",\\\"additionalContext\\\":\\\"\\\"}}\\n\"'",
+            "timeout": 5
+          }
+        ]
       }
     ]
   }

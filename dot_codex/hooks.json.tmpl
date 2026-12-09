@@ -19,6 +19,16 @@
             "type": "command"
           }
         ]
+      },
+      {
+        "matcher": "^(startup|clear|compact)$",
+        "hooks": [
+          {
+            "command": "sh -c '[ \"${HERDR_ENV:-}\" = \"1\" ] && command -v hcmd >/dev/null 2>&1 && exec hcmd hook session-start --format codex; printf \"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"SessionStart\\\",\\\"additionalContext\\\":\\\"\\\"}}\\n\"'",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
       }
     ]
   }
