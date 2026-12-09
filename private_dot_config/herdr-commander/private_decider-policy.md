@@ -28,3 +28,12 @@ still override everything here.
   use `gh pr edit --add-reviewer` or `POST /requested_reviewers` when the target reviewer's
   latest review state is NOT `APPROVED` or when explicitly moving `headRefOid` with clear
   reason to re-request.
+
+## CUBRID PR Review Threads
+
+- NEVER approve manually resolving PR review threads (`resolveReviewThread` /
+  `unresolveReviewThread`) on human or Greptile threads. Agents only reply to review threads;
+  for replied Greptile threads, instruct posting `@greptileai review this` (via
+  `resolve-greptile-comments`, or `cubrid-pr-flow minor-resolved` during Option A) so Greptile
+  re-reviews and resolves its own threads, and leave any remaining unresolved threads for the
+  user personally.
