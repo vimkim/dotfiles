@@ -119,6 +119,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "work-tracker hook stop",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
