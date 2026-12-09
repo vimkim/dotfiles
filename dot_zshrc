@@ -495,4 +495,9 @@ if command -v daily-update > /dev/null 2>&1; then
     daily-update --remind
 fi
 
+# Worktrunk shell integration (non-CUBRID worktrees only)
+if command -v wt >/dev/null 2>&1; then
+    eval "$(command wt config shell init zsh)"
+fi
+
 # zprof

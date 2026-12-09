@@ -366,3 +366,8 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$P
 # >>> Codex installer >>>
 export PATH="/home/vimkim/.local/bin:$PATH"
 # <<< Codex installer <<<
+
+# Worktrunk shell integration (non-CUBRID worktrees only)
+if command -v wt >/dev/null 2>&1; then
+    eval "$(command wt config shell init bash)"
+fi
