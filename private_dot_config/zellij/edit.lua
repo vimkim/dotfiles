@@ -1,4 +1,4 @@
-# source ~/.config/nvim/lua/config/keymaps.lua
+-- source ~/.config/nvim/lua/config/keymaps.lua
 
 local function map(mode, lhs, rhs, opts)
   local options = { noremap = true, silent = true }
@@ -42,6 +42,7 @@ map("n", ";", ":", {})
 vim.opt.number = false
 vim.opt.wrap = false
 vim.bo.filetype = "log"
+vim.g.clipboard = "osc52"
 vim.opt.clipboard = "unnamedplus"
 vim.cmd[[colorscheme vim]]
 vim.opt.laststatus = 0
