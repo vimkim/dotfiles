@@ -34,6 +34,14 @@ disabled = false
 [direnv]
 disabled = false
 
+[env_var.HC_TERMINAL_ID]
+format = "[hc:$env_value]($style) "
+style = "bold purple"
+
+[env_var.HERDR_PANE_ID]
+format = "[tui:$env_value]($style) "
+style = "bold blue"
+
 [env_var.PRESET_MODE]
 format = "\nMOD: [$env_value]($style) "
 style = "bold dimmed yellow"
