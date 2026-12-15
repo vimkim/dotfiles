@@ -6,7 +6,7 @@ import sys
 
 SHARED_SETTINGS = {
     "agentMode": "",
-    "altScreenMode": "always",
+    "altScreenMode": "default",
     "effort": "high",
     "enableTerminalSandbox": False,
     "model": "Orchestrator (Neon)",
