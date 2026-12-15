@@ -129,3 +129,17 @@ key = "alt+o"
 type = "shell"
 command = '"$HOME/.local/bin/herdr-attention" next --quiet'
 description = "next workspace needing attention"
+
+[[keys.command]]
+key = "prefix+j"
+type = "popup"
+command = '"$HOME/.local/bin/hcmd" --socket "$HERDR_SOCKET_PATH" jump --popup'
+description = "jump to recent hcmd-check pane"
+width = "85%"
+height = "60%"
+
+[[keys.command]]
+key = "prefix+shift+j"
+type = "shell"
+command = '"$HOME/.local/bin/hcmd" --socket "$HERDR_SOCKET_PATH" jump --back'
+description = "jump back to previous pane"
