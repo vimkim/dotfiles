@@ -32,7 +32,7 @@ def run_statusline(payload: dict, *, cwd: Path, env_extra: dict | None = None) -
 
 
 class AgyStatuslineTest(unittest.TestCase):
-    def test_settings_json_enables_altscreen_and_statusline(self):
+    def test_settings_json_uses_default_altscreen_and_statusline(self):
         result = subprocess.run(
             [str(MODIFY_SETTINGS)],
             input="",
@@ -42,7 +42,7 @@ class AgyStatuslineTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
-        self.assertEqual(data["altScreenMode"], "always")
+        self.assertNotIn("altScreenMode", data)
         self.assertEqual(
             data["statusLine"],
             {

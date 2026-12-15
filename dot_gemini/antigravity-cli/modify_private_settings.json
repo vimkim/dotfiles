@@ -6,15 +6,20 @@ import sys
 
 SHARED_SETTINGS = {
     "agentMode": "",
-    "altScreenMode": "default",
     "effort": "high",
-    "enableTerminalSandbox": False,
     "model": "Orchestrator (Neon)",
     "statusLine": {
         "type": "command",
         "command": "~/.gemini/antigravity-cli/statusline.sh",
     },
     "toolPermission": "always-proceed",
+}
+
+# agy omits default values (Go omitempty) when rewriting settings.json.
+# Treat absent or matching default as clean; strip non-default values on merge.
+OMITTED_DEFAULTS: dict[str, object] = {
+    "altScreenMode": "default",
+    "enableTerminalSandbox": False,
 }
 
 
@@ -51,11 +56,19 @@ def main() -> int:
         return 1
 
     # Preserve exact formatting and local keys (e.g., trustedWorkspaces, gcp) when shared values already match.
-    if all(k in existing and strict_equal(existing[k], v) for k, v in SHARED_SETTINGS.items()):
+    shared_ok = all(
+        k in existing and strict_equal(existing[k], v) for k, v in SHARED_SETTINGS.items()
+    )
+    omitted_ok = all(
+        k not in existing or strict_equal(existing[k], v) for k, v in OMITTED_DEFAULTS.items()
+    )
+    if shared_ok and omitted_ok:
         sys.stdout.write(raw)
         return 0
 
     existing.update(SHARED_SETTINGS)
+    for k in OMITTED_DEFAULTS:
+        existing.pop(k, None)
     # Sort only top-level keys so nested dicts like statusLine keep their key order.
     merged = {k: existing[k] for k in sorted(existing)}
     sys.stdout.write(json.dumps(merged, indent=2, ensure_ascii=False) + "\n")

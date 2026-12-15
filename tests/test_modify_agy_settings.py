@@ -46,9 +46,9 @@ class AgyModifySettingsTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
         self.assertEqual(data["agentMode"], "")
-        self.assertEqual(data["altScreenMode"], "always")
+        self.assertNotIn("altScreenMode", data)
         self.assertEqual(data["effort"], "high")
-        self.assertIs(data["enableTerminalSandbox"], False)
+        self.assertNotIn("enableTerminalSandbox", data)
         self.assertEqual(data["model"], "Orchestrator (Neon)")
         self.assertEqual(data["toolPermission"], "always-proceed")
         self.assertEqual(
@@ -59,12 +59,12 @@ class AgyModifySettingsTest(unittest.TestCase):
         self.assertNotIn("/home/vimkim", res.stdout)
 
     def test_matching_shared_keys_preserve_input_verbatim(self) -> None:
-        existing = (
+        existing_with_defaults = (
             "{\n"
             '  "trustedWorkspaces": ["/tmp/proj-a", "/tmp/proj-b"],\n'
             '  "gcp": {"project": "my-proj", "location": "global"},\n'
             '  "agentMode": "",\n'
-            '  "altScreenMode": "always",\n'
+            '  "altScreenMode": "default",\n'
             '  "effort": "high",\n'
             '  "enableTerminalSandbox": false,\n'
             '  "model": "Orchestrator (Neon)",\n'
@@ -75,14 +75,34 @@ class AgyModifySettingsTest(unittest.TestCase):
             '  "toolPermission": "always-proceed"\n'
             "}\n"
         )
-        res = run_script(existing)
+        res = run_script(existing_with_defaults)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(res.stdout, existing)
+        self.assertEqual(res.stdout, existing_with_defaults)
+
+        existing_omitted = (
+            "{\n"
+            '  "trustedWorkspaces": ["/tmp/proj-a", "/tmp/proj-b"],\n'
+            '  "gcp": {"project": "my-proj", "location": "global"},\n'
+            '  "agentMode": "",\n'
+            '  "effort": "high",\n'
+            '  "model": "Orchestrator (Neon)",\n'
+            '  "statusLine": {\n'
+            '    "type": "command",\n'
+            '    "command": "~/.gemini/antigravity-cli/statusline.sh"\n'
+            "  },\n"
+            '  "toolPermission": "always-proceed"\n'
+            "}\n"
+        )
+        res_omitted = run_script(existing_omitted)
+        self.assertEqual(res_omitted.returncode, 0, res_omitted.stderr)
+        self.assertEqual(res_omitted.stdout, existing_omitted)
 
     def test_stale_or_missing_shared_key_merges_and_keeps_local_keys(self) -> None:
         existing = json.dumps(
             {
+                "altScreenMode": "always",
                 "effort": "low",
+                "enableTerminalSandbox": True,
                 "trustedWorkspaces": ["/tmp/ws1"],
                 "gcp": {"project": "p1", "location": "us"},
             },
@@ -92,8 +112,9 @@ class AgyModifySettingsTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         merged = json.loads(res.stdout)
         self.assertEqual(merged["agentMode"], "")
+        self.assertNotIn("altScreenMode", merged)
         self.assertEqual(merged["effort"], "high")
-        self.assertIs(merged["enableTerminalSandbox"], False)
+        self.assertNotIn("enableTerminalSandbox", merged)
         self.assertEqual(merged["model"], "Orchestrator (Neon)")
         self.assertEqual(merged["trustedWorkspaces"], ["/tmp/ws1"])
         self.assertEqual(merged["gcp"], {"project": "p1", "location": "us"})
