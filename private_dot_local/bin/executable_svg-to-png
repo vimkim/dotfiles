@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""Rasterize an SVG (including CSS custom-property SVGs) to PNG via headless Chromium."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import math
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import quote
+import xml.etree.ElementTree as ET
+
+DEFAULT_SCALE = 1.0
+CDP_TIMEOUT_SECONDS = 20.0
+CHROME_CANDIDATES = (
+    "playwright-chromium",
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+)
+LENGTH_RE = re.compile(r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(?:px)?\s*$")
+
+
+def _parse_positive_length(raw: str | None) -> float | None:
+    if not raw:
+        return None
+    match = LENGTH_RE.match(raw)
+    if not match:
+        return None
+    value = float(match.group(1))
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def parse_svg_dimensions(svg_path: Path) -> tuple[float, float] | None:
+    """Return (width, height) in CSS pixels from viewBox or width/height attributes."""
+    try:
+        root = ET.parse(svg_path).getroot()
+    except (ET.ParseError, OSError) as exc:
+        raise ValueError(f"failed to parse SVG {svg_path}: {exc}") from exc
+
+    view_box = root.attrib.get("viewBox") or root.attrib.get("viewbox")
+    if view_box:
+        parts = [p for p in re.split(r"[\s,]+", view_box.strip()) if p]
+        if len(parts) == 4:
+            try:
+                vb_w = float(parts[2])
+                vb_h = float(parts[3])
+            except ValueError:
+                vb_w = vb_h = -1.0
+            if math.isfinite(vb_w) and math.isfinite(vb_h) and vb_w > 0 and vb_h > 0:
+                return vb_w, vb_h
+
+    width = _parse_positive_length(root.attrib.get("width"))
+    height = _parse_positive_length(root.attrib.get("height"))
+    if width is not None and height is not None:
+        return width, height
+    return None
+
+
+def resolve_dimensions(
+    svg_path: Path,
+    width_override: int | None,
+    height_override: int | None,
+) -> tuple[int, int]:
+    """Compute final integer pixel dimensions from overrides and SVG metadata."""
+    if width_override is not None and width_override <= 0:
+        raise ValueError("--width must be positive")
+    if height_override is not None and height_override <= 0:
+        raise ValueError("--height must be positive")
+
+    if width_override is not None and height_override is not None:
+        return width_override, height_override
+
+    parsed = parse_svg_dimensions(svg_path)
+    if parsed is None:
+        raise ValueError(
+            f"could not determine SVG dimensions from {svg_path}; pass --width and --height"
+        )
+
+    src_w, src_h = parsed
+    if width_override is not None:
+        return width_override, max(1, math.ceil(width_override * (src_h / src_w)))
+    if height_override is not None:
+        return max(1, math.ceil(height_override * (src_w / src_h))), height_override
+    return max(1, math.ceil(src_w)), max(1, math.ceil(src_h))
+
+
+def resolve_chrome(explicit_chrome: str | None = None) -> str | None:
+    """Find a usable Chromium/Chrome executable."""
+    if explicit_chrome:
+        candidate = Path(explicit_chrome).expanduser()
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate.resolve())
+        return shutil.which(explicit_chrome)
+
+    env_chrome = os.environ.get("ARCHIFY_CHROME")
+    if env_chrome:
+        candidate = Path(env_chrome).expanduser()
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+        found = shutil.which(env_chrome)
+        if found:
+            return found
+
+    pw_wrapper = Path.home() / ".local/bin/playwright-chromium"
+    if pw_wrapper.is_file() and os.access(pw_wrapper, os.X_OK):
+        return str(pw_wrapper)
+
+    for cmd in CHROME_CANDIDATES:
+        found = shutil.which(cmd)
+        if found:
+            return found
+    return None
+
+
+def _parse_rgba(background: str) -> dict[str, int | float] | None:
+    """Return CDP RGBA dict when background should override the default white canvas."""
+    if background == "transparent":
+        return {"r": 0, "g": 0, "b": 0, "a": 0.0}
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", background):
+        return {
+            "r": int(background[1:3], 16),
+            "g": int(background[3:5], 16),
+            "b": int(background[5:7], 16),
+            "a": 1.0,
+        }
+    if re.fullmatch(r"#[0-9a-fA-F]{8}", background):
+        return {
+            "r": int(background[1:3], 16),
+            "g": int(background[3:5], 16),
+            "b": int(background[5:7], 16),
+            "a": int(background[7:9], 16) / 255.0,
+        }
+    return None
+
+
+def build_wrapper_html(svg_path: Path, width: int, height: int, background: str) -> str:
+    """Build a minimal HTML page sizing the SVG to the exact viewport."""
+    svg_uri = quote(svg_path.resolve().as_uri(), safe=":/%#?&=@+-._~")
+    return (
+        "<!doctype html>\n"
+        "<html><head><meta charset=\"utf-8\"><style>\n"
+        f"html, body {{ margin: 0; padding: 0; width: {width}px; height: {height}px; "
+        f"overflow: hidden; background: {background}; }}\n"
+        f"img {{ display: block; width: {width}px; height: {height}px; }}\n"
+        "</style></head>\n"
+        f"<body><img src=\"{svg_uri}\" alt=\"\"></body></html>\n"
+    )
+
+
+class _PipeCdp:
+    """Minimal synchronous CDP client speaking NUL-delimited JSON on FDs 3 and 4."""
+
+    def __init__(self, read_fd: int, write_fd: int, timeout: float = CDP_TIMEOUT_SECONDS) -> None:
+        self._read_fd = read_fd
+        self._write_fd = write_fd
+        self._timeout = timeout
+        self._next_id = 1
+        self._buf = bytearray()
+        self._events: list[dict] = []
+        os.set_blocking(self._read_fd, False)
+        self._sel = selectors.DefaultSelector()
+        self._sel.register(self._read_fd, selectors.EVENT_READ)
+
+    def close(self) -> None:
+        self._sel.close()
+        for fd in (self._read_fd, self._write_fd):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def _read_message(self, deadline: float) -> dict:
+        while True:
+            nul = self._buf.find(b"\x00")
+            if nul != -1:
+                raw = bytes(self._buf[:nul])
+                del self._buf[: nul + 1]
+                return json.loads(raw.decode("utf-8"))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("timed out waiting for Chromium CDP message")
+            events = self._sel.select(timeout=remaining)
+            if not events:
+                continue
+            chunk = os.read(self._read_fd, 65536)
+            if not chunk:
+                raise EOFError("Chromium closed CDP pipe unexpectedly")
+            self._buf.extend(chunk)
+
+    def send(
+        self,
+        method: str,
+        params: dict | None = None,
+        session_id: str | None = None,
+    ) -> dict:
+        msg_id = self._next_id
+        self._next_id += 1
+        payload: dict = {"id": msg_id, "method": method, "params": params or {}}
+        if session_id:
+            payload["sessionId"] = session_id
+        wire = json.dumps(payload).encode("utf-8") + b"\x00"
+        view = memoryview(wire)
+        while view:
+            written = os.write(self._write_fd, view)
+            view = view[written:]
+
+        deadline = time.monotonic() + self._timeout
+        while True:
+            msg = self._read_message(deadline)
+            if msg.get("id") == msg_id:
+                if "error" in msg:
+                    err = msg["error"]
+                    raise RuntimeError(f"CDP {method} failed: {err.get('message', err)}")
+                return msg.get("result", {})
+            if "method" in msg:
+                self._events.append(msg)
+
+    def wait_event(self, method: str, session_id: str | None = None) -> dict:
+        for idx, ev in enumerate(self._events):
+            if ev.get("method") == method and (
+                session_id is None or ev.get("sessionId") == session_id
+            ):
+                return self._events.pop(idx).get("params", {})
+
+        deadline = time.monotonic() + self._timeout
+        while True:
+            msg = self._read_message(deadline)
+            if msg.get("method") == method and (
+                session_id is None or msg.get("sessionId") == session_id
+            ):
+                return msg.get("params", {})
+            if "method" in msg:
+                self._events.append(msg)
+
+
+def _chrome_args(profile_dir: Path) -> list[str]:
+    args = [
+        "--headless=new",
+        "--remote-debugging-pipe",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-default-apps",
+        "--disable-sync",
+        "--metrics-recording-only",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--force-device-scale-factor=1",
+        f"--user-data-dir={profile_dir}",
+        "about:blank",
+    ]
+    if os.geteuid() == 0 or os.environ.get("ARCHIFY_CHROME_NO_SANDBOX") == "1":
+        args.insert(0, "--no-sandbox")
+    return args
+
+
+def render_svg_to_png(
+    svg_path: Path,
+    png_path: Path,
+    *,
+    scale: float = DEFAULT_SCALE,
+    width: int | None = None,
+    height: int | None = None,
+    background: str = "transparent",
+    chrome: str | None = None,
+) -> None:
+    if not svg_path.is_file():
+        raise FileNotFoundError(f"input SVG not found: {svg_path}")
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError("--scale must be a positive number")
+
+    chrome_bin = resolve_chrome(chrome)
+    if not chrome_bin:
+        raise RuntimeError(
+            "Chrome or Chromium not found; set ARCHIFY_CHROME or install ~/.local/bin/playwright-chromium"
+        )
+
+    target_w, target_h = resolve_dimensions(svg_path, width, height)
+    abs_output = png_path.resolve()
+    abs_output.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="svg-to-png-") as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        html_path = tmp_root / "render.html"
+        html_path.write_text(
+            build_wrapper_html(svg_path, target_w, target_h, background),
+            encoding="utf-8",
+        )
+        profile_dir = tmp_root / "profile"
+        profile_dir.mkdir()
+
+        to_chrome_r, to_chrome_w = os.pipe()
+        from_chrome_r, from_chrome_w = os.pipe()
+        max_fd = os.sysconf("SC_OPEN_MAX")
+
+        def _bind_cdp_fds() -> None:
+            # Chromium --remote-debugging-pipe reads FD 3 and writes FD 4.
+            r_fd, w_fd = to_chrome_r, from_chrome_w
+            if w_fd == 3:
+                w_fd = os.dup(w_fd)
+            if r_fd != 3:
+                os.dup2(r_fd, 3)
+            if w_fd != 4:
+                os.dup2(w_fd, 4)
+            # os.pipe() sets FD_CLOEXEC; keep 3/4 inheritable even if already on 3/4.
+            os.set_inheritable(3, True)
+            os.set_inheritable(4, True)
+            os.closerange(5, max_fd)
+
+        proc = subprocess.Popen(
+            [chrome_bin, *_chrome_args(profile_dir)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            close_fds=False,
+            preexec_fn=_bind_cdp_fds,
+        )
+        os.close(to_chrome_r)
+        os.close(from_chrome_w)
+
+        cdp = _PipeCdp(from_chrome_r, to_chrome_w)
+        try:
+            targets = cdp.send("Target.getTargets").get("targetInfos", [])
+            page_id = next(
+                (t["targetId"] for t in targets if t.get("type") == "page"),
+                None,
+            )
+            if not page_id:
+                page_id = cdp.send("Target.createTarget", {"url": "about:blank"})["targetId"]
+            session_id = cdp.send(
+                "Target.attachToTarget",
+                {"targetId": page_id, "flatten": True},
+            )["sessionId"]
+
+            cdp.send("Page.enable", session_id=session_id)
+            cdp.send(
+                "Emulation.setDeviceMetricsOverride",
+                {
+                    "width": target_w,
+                    "height": target_h,
+                    "deviceScaleFactor": scale,
+                    "mobile": False,
+                },
+                session_id=session_id,
+            )
+            rgba = _parse_rgba(background)
+            if rgba is not None:
+                cdp.send(
+                    "Emulation.setDefaultBackgroundColorOverride",
+                    {"color": rgba},
+                    session_id=session_id,
+                )
+
+            nav = cdp.send("Page.navigate", {"url": html_path.as_uri()}, session_id=session_id)
+            if nav.get("errorText"):
+                raise RuntimeError(f"Chromium navigation failed: {nav['errorText']}")
+            cdp.wait_event("Page.loadEventFired", session_id=session_id)
+
+            cdp.send(
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        "(async () => {"
+                        "  if (document.fonts && document.fonts.ready) await document.fonts.ready;"
+                        "  const img = document.querySelector('img');"
+                        "  if (img && !img.complete) {"
+                        "    await new Promise((res, rej) => {"
+                        "      img.addEventListener('load', res, { once: true });"
+                        "      img.addEventListener('error', () => rej(new Error('SVG image failed to load')), { once: true });"
+                        "    });"
+                        "  }"
+                        "  if (img && typeof img.decode === 'function') await img.decode().catch(() => {});"
+                        "})()"
+                    ),
+                    "awaitPromise": True,
+                    "returnByValue": True,
+                },
+                session_id=session_id,
+            )
+
+            shot = cdp.send(
+                "Page.captureScreenshot",
+                {
+                    "format": "png",
+                    "fromSurface": True,
+                    "clip": {"x": 0, "y": 0, "width": target_w, "height": target_h, "scale": 1},
+                },
+                session_id=session_id,
+            )
+            png_bytes = base64.b64decode(shot["data"])
+            staged_png = tmp_root / "out.png"
+            staged_png.write_bytes(png_bytes)
+            shutil.move(str(staged_png), str(abs_output))
+
+            try:
+                cdp.send("Browser.close")
+            except Exception:
+                pass
+        except Exception as exc:
+            stderr_tail = ""
+            if proc.poll() is not None and proc.stderr is not None:
+                stderr_tail = proc.stderr.read().decode("utf-8", errors="replace").strip()
+            if stderr_tail:
+                raise RuntimeError(f"{exc} ({stderr_tail})") from exc
+            raise
+        finally:
+            cdp.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=3)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Rasterize an SVG file to PNG via headless Chromium."
+    )
+    parser.add_argument("input_svg", type=Path, help="Path to input .svg file")
+    parser.add_argument("output_png", type=Path, help="Path to output .png file")
+    parser.add_argument(
+        "--scale",
+        type=float,
+        default=DEFAULT_SCALE,
+        help=f"Device scale factor (default: {DEFAULT_SCALE:g})",
+    )
+    parser.add_argument("--width", type=int, default=None, help="Output logical width in px")
+    parser.add_argument("--height", type=int, default=None, help="Output logical height in px")
+    parser.add_argument(
+        "--background",
+        default="transparent",
+        help="CSS background color (default: transparent)",
+    )
+    parser.add_argument(
+        "--chrome",
+        default=None,
+        help="Explicit Chrome/Chromium executable path (overrides ARCHIFY_CHROME)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        render_svg_to_png(
+            args.input_svg,
+            args.output_png,
+            scale=args.scale,
+            width=args.width,
+            height=args.height,
+            background=args.background,
+            chrome=args.chrome,
+        )
+    except Exception as exc:  # noqa: BLE001 - concise CLI error reporting
+        print(f"svg-to-png: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
