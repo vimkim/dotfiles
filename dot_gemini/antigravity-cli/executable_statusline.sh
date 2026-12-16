@@ -116,12 +116,15 @@ jq_out="$(printf '%s' "$input" | "$JQ" -r '
 
   (.context_window.context_window_size // 0) as $ctx_size
   | (.context_window.used_percentage) as $used_pct_raw
-  | (if ($used_pct_raw | type) == "number" then ($used_pct_raw | floor | clamp_pct) else "" end) as $ctx_pct
-  | (if ($ctx_size | type) == "number" and $ctx_size > 0 and ($used_pct_raw | type) == "number"
-     then (($ctx_size * $used_pct_raw / 100) | floor)
-     elif (.context_window.total_input_tokens | type) == "number"
-     then (.context_window.total_input_tokens | floor)
-     else "" end) as $used_tok
+  | (if ($used_pct_raw | type) == "number" then ($used_pct_raw | floor | clamp_pct)
+     elif ($ctx_size | type) == "number" and $ctx_size > 0 then 0
+     else "" end) as $ctx_pct
+  | (.context_window.total_input_tokens | pos_int) as $used_tok
+  # Since agy 1.5.30, used_percentage is total_input_tokens over the auto-compaction
+  # ceiling, while context_window_size stays the larger raw capacity. Derive the ceiling.
+  | (if ($used_tok | type) == "number" and ($used_pct_raw | type) == "number" and $used_pct_raw > 0
+     then ($used_tok * 100 / $used_pct_raw | round)
+     else "" end) as $ctx_limit
   | ([(.subagents // [])[] | select(.status == "running")] | length) as $run_ag
   | ([
       (.model.display_name // .model.id // "?"),
@@ -129,7 +132,7 @@ jq_out="$(printf '%s' "$input" | "$JQ" -r '
       (.cycle_mode // ""),
       $ctx_pct,
       $used_tok,
-      ($ctx_size | pos_int),
+      $ctx_limit,
       $run_ag,
       (.task_count // 0 | num_floor)
     ] | map(tostring) | join("\u001f")),
@@ -157,7 +160,7 @@ EFFORT=""
 MODE=""
 CTX_PCT=""
 USED_TOK=""
-CTX_SIZE=""
+CTX_LIMIT=""
 RUN_AG="0"
 TASK_COUNT="0"
 QUOTA_LINES=()
@@ -165,7 +168,7 @@ QUOTA_LINES=()
 line_idx=0
 while IFS= read -r line; do
   if [ "$line_idx" -eq 0 ]; then
-    IFS=$'\x1f' read -r MODEL EFFORT MODE CTX_PCT USED_TOK CTX_SIZE RUN_AG TASK_COUNT <<< "$line"
+    IFS=$'\x1f' read -r MODEL EFFORT MODE CTX_PCT USED_TOK CTX_LIMIT RUN_AG TASK_COUNT <<< "$line"
   elif [ -n "$line" ]; then
     QUOTA_LINES+=("$line")
   fi
@@ -310,12 +313,10 @@ if [ -n "$CTX_PCT" ]; then
     i=$((i + 1))
   done
   seg="${c}ctx ${bar} ${CTX_PCT}%${R}"
-  if [ -n "$USED_TOK" ] && [ -n "$CTX_SIZE" ]; then
-    seg+=" ${DIM}$(human "$USED_TOK")/$(human "$CTX_SIZE")${R}"
+  if [ -n "$USED_TOK" ] && [ -n "$CTX_LIMIT" ]; then
+    seg+=" ${DIM}$(human "$USED_TOK")/$(human "$CTX_LIMIT")${R}"
   fi
   out+=" ${SEP} ${seg}"
-elif [ -n "$CTX_SIZE" ]; then
-  out+=" ${SEP} ${GRN}ctx ░░░░░░░░░░ 0%${R} ${DIM}0/$(human "$CTX_SIZE")${R}"
 fi
 
 # --- quota / rate limits (shown as % remaining; colored by % used) ---

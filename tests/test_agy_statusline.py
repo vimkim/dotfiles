@@ -91,11 +91,11 @@ class AgyStatuslineTest(unittest.TestCase):
                 },
                 "cycle_mode": "plan",
                 "context_window": {
-                    "total_input_tokens": 88244,
+                    "total_input_tokens": 382256,
                     "total_output_tokens": 61074,
                     "context_window_size": 1048576,
-                    "used_percentage": 14.24,
-                    "remaining_percentage": 85.76,
+                    "used_percentage": 74.659375,
+                    "remaining_percentage": 25.340625,
                 },
                 "quota": {
                     "gemini-weekly": {
@@ -139,7 +139,7 @@ class AgyStatuslineTest(unittest.TestCase):
             plain = strip_ansi(result.stdout)
             self.assertIn("Gemini 4 Neon (High) [plan]", plain)
             self.assertIn("~/work/demo (feat/status-bar #42)", plain)
-            self.assertIn("ctx █░░░░░░░░░ 14% 149k/1.0M", plain)
+            self.assertIn("ctx ███████░░░ 74% 382k/512k", plain)
             # 5h bucket (shorter reset) appears before 7d bucket.
             idx_5h = plain.index("gemini-5h 62% ·3h12m")
             idx_7d = plain.index("gemini-7d 94% ·6d11h")
@@ -192,7 +192,8 @@ class AgyStatuslineTest(unittest.TestCase):
             plain = strip_ansi(result.stdout)
             self.assertIn("Gemini 4 Neon (high)", plain)
             self.assertIn("~/plain", plain)
-            self.assertIn("ctx ░░░░░░░░░░ 0% 0/1.0M", plain)
+            self.assertIn("ctx ░░░░░░░░░░ 0%", plain)
+            self.assertNotIn("1.0M", plain)
             self.assertIn("ai-credits 42", plain)
             self.assertIn("gemini-7d 8% ·1h", plain)
             self.assertIn("Low quota (<10%)", plain)
