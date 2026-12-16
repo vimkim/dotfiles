@@ -2,8 +2,8 @@
 # Antigravity CLI (agy) status line — built from agy's session JSON payload on
 # stdin (schema: https://antigravity.google/docs/cli/statusline).
 #
-# Shows: model (+ execution mode + bypass indicator), current directory + git
-# branch (+ GitHub PR number), context window usage/size, quota/rate-limit
+# Shows: context window usage/size, model (+ execution mode + bypass indicator),
+# current directory + git branch (+ GitHub PR number), quota/rate-limit
 # remaining + reset time (excluding unused 3p-5h and 3p-7d), and active
 # subagent/background task counts when nonzero.
 #
@@ -269,6 +269,25 @@ detect_bypass() {
   done
 }
 
+# --- context window (shown first so narrow terminals do not clip it) ---
+out=""
+if [ -n "$CTX_PCT" ]; then
+  c="$(pct_color "$CTX_PCT")"
+  filled=$(( (CTX_PCT + 5) / 10 ))
+  [ "$filled" -gt 10 ] && filled=10
+  bar=""
+  i=0
+  while [ "$i" -lt 10 ]; do
+    [ "$i" -lt "$filled" ] && bar+="█" || bar+="░"
+    i=$((i + 1))
+  done
+  ctx_seg="${c}ctx ${bar} ${CTX_PCT}%${R}"
+  if [ -n "$USED_TOK" ] && [ -n "$CTX_LIMIT" ]; then
+    ctx_seg+=" ${DIM}$(human "$USED_TOK")/$(human "$CTX_LIMIT")${R}"
+  fi
+  out="${ctx_seg}"
+fi
+
 # --- model (+ effort if not already in display_name, + cycle_mode) ---
 model_disp="$MODEL"
 if [ -n "$EFFORT" ]; then
@@ -280,18 +299,24 @@ if [ -n "$EFFORT" ]; then
   esac
 fi
 
-out="${BOLD}${model_disp}${R}"
+model_seg="${BOLD}${model_disp}${R}"
 case "$MODE" in
-  plan)         out+=" ${YEL}[plan]${R}" ;;
-  auto)         out+=" ${GRN}[auto]${R}" ;;
-  accept-edits) out+=" ${CYA}[edits]${R}" ;;
+  plan)         model_seg+=" ${YEL}[plan]${R}" ;;
+  auto)         model_seg+=" ${GRN}[auto]${R}" ;;
+  accept-edits) model_seg+=" ${CYA}[edits]${R}" ;;
   "")           : ;;
-  *)            out+=" ${DIM}[${MODE}]${R}" ;;
+  *)            model_seg+=" ${DIM}[${MODE}]${R}" ;;
 esac
 
 BYPASS="$(detect_bypass)"
 if [ "${BYPASS:-0}" = "1" ]; then
-  out+=" ${RED}[bypass]${R}"
+  model_seg+=" ${RED}[bypass]${R}"
+fi
+
+if [ -n "$out" ]; then
+  out+=" ${SEP} ${model_seg}"
+else
+  out="${model_seg}"
 fi
 
 # --- directory + git branch (+ PR number) ---
@@ -300,24 +325,6 @@ branch_disp="$git_branch"
 [ -n "$pr_number" ] && branch_disp+=" #${pr_number}"
 [ -n "$branch_disp" ] && dir_seg+=" ${DIM}(${branch_disp})${R}"
 out+=" ${SEP} ${dir_seg}"
-
-# --- context window ---
-if [ -n "$CTX_PCT" ]; then
-  c="$(pct_color "$CTX_PCT")"
-  filled=$(( (CTX_PCT + 5) / 10 ))
-  [ "$filled" -gt 10 ] && filled=10
-  bar=""
-  i=0
-  while [ "$i" -lt 10 ]; do
-    [ "$i" -lt "$filled" ] && bar+="█" || bar+="░"
-    i=$((i + 1))
-  done
-  seg="${c}ctx ${bar} ${CTX_PCT}%${R}"
-  if [ -n "$USED_TOK" ] && [ -n "$CTX_LIMIT" ]; then
-    seg+=" ${DIM}$(human "$USED_TOK")/$(human "$CTX_LIMIT")${R}"
-  fi
-  out+=" ${SEP} ${seg}"
-fi
 
 # --- quota / rate limits (shown as % remaining; colored by % used) ---
 low_quota=0
