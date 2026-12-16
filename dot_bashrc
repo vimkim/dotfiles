@@ -61,6 +61,14 @@ path_prepend \
 # `bash -c` and agent shells resolve the configured versions too.
 path_prepend "$HOME/.local/share/mise/shims"
 
+# Bun global tools (omp, ...). Appended so mise's bun wins over ~/.bun/bin/bun.
+if [ -d "$HOME/.bun/bin" ]; then
+    case ":$PATH:" in
+        *":$HOME/.bun/bin:"*) ;;
+        *) export PATH="$PATH:$HOME/.bun/bin" ;;
+    esac
+fi
+
 # Claude Code picks zsh before bash when SHELL is not bash or zsh. Pin bash
 # for Claude Code only; nu's env.nu does the same for nu-launched sessions.
 for claude_code_bash in /home/linuxbrew/.linuxbrew/bin/bash /bin/bash; do

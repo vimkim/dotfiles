@@ -65,6 +65,14 @@ add_to_path "$HOME/.mybin"
 # rust
 add_to_path "$HOME/.local/bin"
 
+# Bun global tools (omp, ...). Appended so mise's bun wins over ~/.bun/bin/bun.
+if [ -d "$HOME/.bun/bin" ]; then
+    case ":$PATH:" in
+        *":$HOME/.bun/bin:"*) ;;
+        *) export PATH="$PATH:$HOME/.bun/bin" ;;
+    esac
+fi
+
 # In SSH sessions, keep X11 forwarding available while preventing browser-open
 # helpers from launching a local GUI browser.
 if [[ -n "${SSH_CONNECTION:-}" || -n "${SSH_CLIENT:-}" || -n "${SSH_TTY:-}" ]]; then

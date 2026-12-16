@@ -22,6 +22,12 @@ $env.CLAUDE_CODE_SHELL = (
 # CUBRID engine checkout that cubrid-tcr check reads for fix commits.
 $env.TCR_ENGINE_REPO = ($env.HOME | path join gh/cb/develop)
 
+# Bun global tools (omp, ...). Appended so mise's bun wins over ~/.bun/bin/bun.
+use std "path add"
+if ('~/.bun/bin' | path expand | path exists) {
+    path add --append ~/.bun/bin
+}
+
 # Share a single Playwright-cached Chromium binary across docserve-check and archify.
 let pw_chromium_wrapper = ($env.HOME | path join '.local/bin/playwright-chromium')
 let pw_browsers_dir = ($env.PLAYWRIGHT_BROWSERS_PATH? | default ($env.HOME | path join '.cache/ms-playwright'))

@@ -155,6 +155,48 @@ class ShellPathTest(unittest.TestCase):
                 entries = self.run_shell(argv, extra_path=[cubrid_bin_str])
                 self.assertEqual(entries.count(cubrid_bin_str), 1, entries)
 
+    def bun_cases(self) -> list[tuple[str, list[str]]]:
+        show = 'printf "%s\n" "$PATH"'
+        cases = [
+            ("bash -lc", [self.bash, "-lc", show]),
+            ("bash source .bashrc", [self.bash, "-c", f'. "$HOME/.bashrc"; {show}']),
+            ("sh -lc", [self.sh, "-lc", show]),
+        ]
+        if self.zsh:
+            cases += [
+                ("zsh -lc", [self.zsh, "-lc", show]),
+                (
+                    "zsh -fc source .zshrc",
+                    [self.zsh, "-fc", f'source "$HOME/.zshrc" && {show}'],
+                ),
+            ]
+        if nu := shutil.which("nu"):
+            env_nu = str(ROOT / "private_dot_config/nushell/env.nu")
+            show_nu = "print ($env.PATH | str join (char esep))"
+            cases.append(("nu env.nu", [nu, "--env-config", env_nu, "-c", show_nu]))
+        return cases
+
+    def test_bun_bin_follows_inherited_mise_shims(self) -> None:
+        # omp needs mise's newer bun, so ~/.bun/bin must never shadow the shims.
+        bun_bin = self.home / ".bun/bin"
+        shims = self.home / ".local/share/mise/shims"
+        bun_bin.mkdir(parents=True)
+        shims.mkdir(parents=True)
+
+        for label, argv in self.bun_cases():
+            for inherited in ([str(shims)], [str(shims), str(bun_bin)]):
+                with self.subTest(shell=label, inherited=inherited):
+                    entries = self.run_shell(argv, extra_path=inherited)
+                    self.assertEqual(entries.count(str(bun_bin)), 1, entries)
+                    self.assertLess(
+                        entries.index(str(shims)), entries.index(str(bun_bin)), entries
+                    )
+
+    def test_omits_bun_bin_when_directory_absent(self) -> None:
+        for label, argv in self.bun_cases():
+            with self.subTest(shell=label):
+                self.assertNotIn(str(self.home / ".bun/bin"), self.run_shell(argv))
+
 
 if __name__ == "__main__":
     unittest.main()

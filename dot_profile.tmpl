@@ -18,6 +18,14 @@ case ":$PATH:" in
     *) export PATH="$HOME/.local/bin:$PATH" ;;
 esac
 
+# Bun global tools (omp, ...). Appended so mise's bun wins over ~/.bun/bin/bun.
+if [ -d "$HOME/.bun/bin" ]; then
+    case ":$PATH:" in
+        *":$HOME/.bun/bin:"*) ;;
+        *) export PATH="$PATH:$HOME/.bun/bin" ;;
+    esac
+fi
+
 {{ template "deeptutor-env.sh" . }}
 
 # >>> Codex installer >>>
