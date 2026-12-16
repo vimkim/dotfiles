@@ -100,7 +100,7 @@ fi
 # Extract everything in one jq pass, joined by the ASCII Unit Separator (\x1f).
 # A non-whitespace delimiter keeps empty fields in place — IFS-whitespace (tab) would
 # collapse adjacent empties and shift every column. Numeric fields floor to int, else "".
-IFS=$'\x1f' read -r MODEL CTX_PCT IN_TOK CTX_SIZE FH_PCT FH_RESET WK_PCT WK_RESET USAGE_JSON <<EOF
+IFS=$'\x1f' read -r MODEL CTX_PCT IN_TOK FH_PCT FH_RESET WK_PCT WK_RESET USAGE_JSON <<EOF
 $(printf '%s' "$input" | "$JQ" -r '
   def num: if type=="number" then floor else "" end;
   def used: if type=="number" and . >= 0 and . <= 100 then ceil else "" end;
@@ -108,7 +108,6 @@ $(printf '%s' "$input" | "$JQ" -r '
   [ (.model.display_name // "?"),
     (.context_window.used_percentage      // "" | num),
     (.context_window.total_input_tokens   // "" | num),
-    (.context_window.context_window_size  // "" | num),
     (.rate_limits.five_hour.used_percentage | used),
     (.rate_limits.five_hour.resets_at       // ""),
     (.rate_limits.seven_day.used_percentage | used),
@@ -192,15 +191,15 @@ branch_disp="$git_branch"
 out+=" ${SEP} ${dir_seg}"
 
 # --- context window ---
+# Since Claude Code 2.1.336, used_percentage is relative to the auto-compact window,
+# which the payload omits. Show no denominator: context_window_size would contradict it.
 if [ -n "$CTX_PCT" ]; then
   c=$(pct_color "$CTX_PCT")
   filled=$(( (CTX_PCT + 5) / 10 )); [ "$filled" -gt 10 ] && filled=10
   bar=""; i=0
   while [ "$i" -lt 10 ]; do [ "$i" -lt "$filled" ] && bar+="█" || bar+="░"; i=$((i+1)); done
   seg="${c}ctx ${bar} ${CTX_PCT}%${R}"
-  if [ -n "$IN_TOK" ] && [ -n "$CTX_SIZE" ]; then
-    seg+=" ${DIM}$(human "$IN_TOK")/$(human "$CTX_SIZE")${R}"
-  fi
+  [ -n "$IN_TOK" ] && seg+=" ${DIM}$(human "$IN_TOK")${R}"
   out+=" ${SEP} ${seg}"
 fi
 
