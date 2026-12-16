@@ -21,15 +21,18 @@
 # source ~/.config/nushell/zalias.nu
 
 use std "path add"
-path add /nix/var/nix/profiles/default/bin/
-path add ~/.nix-profile/bin/
+# Merge inherited "dir/" and "dir" entries. Add entries below without a trailing
+# slash: `path add` and the other shells compare them as plain strings.
+$env.PATH = ($env.PATH | split row (char esep) | str trim --right --char '/' | uniq)
+path add /nix/var/nix/profiles/default/bin
+path add ~/.nix-profile/bin
 path add /home/linuxbrew/.linuxbrew/bin
-path add ~/.config/my-scripts/bin/
-path add ~/my-cubrid/bin/
-path add ~/mybin/
-path add ~/.local/bin/
-path add /opt/bison-3.0.5/bin/
-path add ~/.cargo/bin/
+path add ~/.config/my-scripts/bin
+path add ~/my-cubrid/bin
+path add ~/mybin
+path add ~/.local/bin
+path add /opt/bison-3.0.5/bin
+path add ~/.cargo/bin
 
 # Keep mise from snapshotting project-local PATH entries managed by direnv.
 # Shims resolve the configured tool version without rewriting PATH on each

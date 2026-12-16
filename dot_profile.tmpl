@@ -41,6 +41,13 @@ if [ -d "$HOME/.local/share/mise/shims" ]; then
     esac
 fi
 
+# The Codex block above prepends unconditionally; its installer matches that
+# exact line, so drop the duplicates here instead of guarding it.
+if [ -r "$HOME/.config/my-scripts/shell/path.sh" ]; then
+    . "$HOME/.config/my-scripts/shell/path.sh"
+    path_dedupe
+fi
+
 # Share a single Playwright-cached Chromium binary across docserve-check and archify.
 if [ -x "$HOME/.local/bin/playwright-chromium" ]; then
     for _pw_chrome in "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux64/chrome \

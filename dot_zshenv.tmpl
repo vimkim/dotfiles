@@ -1,3 +1,7 @@
+# Keep PATH entries unique for the whole session, including inherited "dir/" forms.
+typeset -U PATH path
+path=(${path%/})
+
 if [ -d "$HOME/my-cubrid/bin" ]; then
     case ":$PATH:" in
         *":$HOME/my-cubrid/bin:"*) ;;

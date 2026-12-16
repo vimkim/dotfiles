@@ -436,7 +436,11 @@ fi
 
 
 # mise
-_cached_source mise 'mise activate zsh'
+# Never cache this: the output embeds the full PATH of the shell that ran it, so
+# a cached copy would replace every later shell's PATH.
+if (( $+commands[mise] )); then
+    eval "$(command mise activate zsh)"
+fi
 
 
 # source <(chezmoi completion zsh)

@@ -38,6 +38,11 @@ class ShellPathTest(unittest.TestCase):
         (self.home / ".config/my-scripts/bin").mkdir(parents=True)
         (self.home / ".cargo/bin").mkdir(parents=True)
 
+        shell_dir = self.home / ".config/my-scripts/shell"
+        shell_dir.mkdir()
+        shutil.copyfile(
+            ROOT / "private_dot_config/my-scripts/shell/path.sh", shell_dir / "path.sh"
+        )
         shutil.copyfile(ROOT / "dot_bash_profile", self.home / ".bash_profile")
         shutil.copyfile(ROOT / "dot_bashrc", self.home / ".bashrc")
         shutil.copyfile(ROOT / "dot_zshrc", self.home / ".zshrc")
@@ -196,6 +201,45 @@ class ShellPathTest(unittest.TestCase):
         for label, argv in self.bun_cases():
             with self.subTest(shell=label):
                 self.assertNotIn(str(self.home / ".bun/bin"), self.run_shell(argv))
+
+    def test_path_entries_are_unique(self) -> None:
+        # Nu used to add "dir/" while other shells added "dir", and the Codex
+        # installer block prepends ~/.local/bin without checking.
+        local_bin = str(self.home / ".local/bin")
+        # .zshrc prepends ~/vcpkg by assigning the PATH string, not the path array.
+        vcpkg = self.home / "vcpkg"
+        vcpkg.mkdir()
+        inherited = [local_bin, f"{local_bin}/", "/usr/bin/", local_bin, str(vcpkg)]
+        show = 'printf "%s\n" "$PATH"'
+        cases = [
+            ("bash -lc", [self.bash, "-lc", show]),
+            ("bash source .bashrc", [self.bash, "-c", f'. "$HOME/.bashrc"; {show}']),
+            ("sh -lc", [self.sh, "-lc", show]),
+        ]
+        if self.zsh:
+            # .zshenv makes PATH unique for the rest of startup, .zshrc included.
+            source_all = 'source "$HOME/.zshenv" && source "$HOME/.zshrc"'
+            cases += [
+                ("zsh -lc", [self.zsh, "-lc", show]),
+                (
+                    "zsh source .zshenv .zshrc",
+                    [self.zsh, "-fc", f"{source_all} && {show}"],
+                ),
+            ]
+        for label, argv in cases:
+            with self.subTest(shell=label):
+                entries = self.run_shell(argv, extra_path=inherited)
+                normalized = [entry.rstrip("/") for entry in entries]
+                self.assertEqual(len(normalized), len(set(normalized)), entries)
+                self.assertIn(local_bin, entries)
+
+    def test_nu_path_additions_have_no_trailing_slash(self) -> None:
+        config = (ROOT / "private_dot_config/nushell/config.nu").read_text()
+        self.assertEqual(re.findall(r"^\s*path add \S+/$", config, re.M), [])
+
+    def test_zsh_does_not_cache_mise_activation(self) -> None:
+        # `mise activate` output embeds the PATH of the shell that generated it.
+        self.assertNotIn("_cached_source mise", (ROOT / "dot_zshrc").read_text())
 
 
 if __name__ == "__main__":

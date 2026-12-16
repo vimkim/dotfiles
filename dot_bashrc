@@ -69,6 +69,12 @@ if [ -d "$HOME/.bun/bin" ]; then
     esac
 fi
 
+# Drop duplicates inherited from the parent process.
+if [ -r "$HOME/.config/my-scripts/shell/path.sh" ]; then
+    . "$HOME/.config/my-scripts/shell/path.sh"
+    path_dedupe
+fi
+
 # Claude Code picks zsh before bash when SHELL is not bash or zsh. Pin bash
 # for Claude Code only; nu's env.nu does the same for nu-launched sessions.
 for claude_code_bash in /home/linuxbrew/.linuxbrew/bin/bash /bin/bash; do
@@ -374,6 +380,10 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$P
 # >>> Codex installer >>>
 export PATH="/home/vimkim/.local/bin:$PATH"
 # <<< Codex installer <<<
+# That line prepends unconditionally, and the installer matches it exactly.
+if command -v path_dedupe >/dev/null 2>&1; then
+    path_dedupe
+fi
 
 # Worktrunk shell integration (non-CUBRID worktrees only)
 if command -v wt >/dev/null 2>&1; then
