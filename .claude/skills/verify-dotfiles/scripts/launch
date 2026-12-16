@@ -71,7 +71,19 @@ json.dump({"run": run, "source": source, "commit": commit, "dirty_paths_at_launc
 PY
 
 status=0
-in_run chezmoi init --no-tty >"$run/evidence/launch-init.log" 2>&1 || status=$?
+init_args=(--no-tty --promptDefaults)
+if [ -f "$source_dir/.chezmoi.toml.tmpl" ]; then
+    while IFS= read -r prompt; do
+        [ -n "$prompt" ] && init_args+=(--promptBool "${prompt}=false")
+    done < <(python3 - "$source_dir/.chezmoi.toml.tmpl" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for m in re.finditer(r'promptBoolOnce\s+\.\s+"[^"]+"\s+"([^"]+)"', text):
+    print(m.group(1))
+PY
+    )
+fi
+in_run chezmoi init "${init_args[@]}" </dev/null >"$run/evidence/launch-init.log" 2>&1 || status=$?
 if [ "$status" = 0 ]; then
     # Verification scaffolding. chezmoi has no apply.exclude setting, so a plain
     # `chezmoi apply` in the run would run the install scripts (clones, uv and
@@ -96,7 +108,7 @@ if [ "$status" = 0 ]; then
     } >>"$run/home/.config/chezmoi/chezmoi.toml"
 fi
 if [ "$status" = 0 ]; then
-    in_run chezmoi apply --no-tty --exclude=scripts,externals >"$run/evidence/launch-apply.log" 2>&1 || status=$?
+    in_run chezmoi apply --no-tty --exclude=scripts,externals </dev/null >"$run/evidence/launch-apply.log" 2>&1 || status=$?
 fi
 if [ "$status" = 0 ]; then
     in_run chezmoi verify --exclude=scripts,externals >"$run/evidence/launch-verify.log" 2>&1 || status=$?
