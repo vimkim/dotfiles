@@ -107,7 +107,6 @@ if $os_name == "Arch Linux" {
 }
 
 source ~/.config/nushell/alias.nu
-source ~/.config/nushell/clip.nu
 source ~/.config/nushell/file-picker.nu
 source ~/.config/nushell/dir-history.nu
 const dirpick_module = if ('~/.config/nushell/dirpick.nu' | path expand | path exists) {

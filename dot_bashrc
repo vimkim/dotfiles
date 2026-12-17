@@ -243,7 +243,6 @@ alias gfz="git fuzzy"
 
 # Deveplopment and Programming aliases
 
-alias ncb='just cb'
 alias nv='nvim'
 alias v='nvim'
 
@@ -373,6 +372,22 @@ fi
 
 # Everyday helpers shared with Zsh, after shell-specific initialization.
 . "$HOME/.config/my-scripts/shell/productivity.sh"
+
+# Nushell meanings for names that aliases.zsh already uses differently in Zsh.
+alias ff='fastfetch'
+alias ghc='github-clone-confirm.sh'
+alias gld='git-log develop HEAD'
+alias glh='git-log HEAD'
+alias glf='git-log-find.sh'
+alias j='just'
+alias jc='n'
+alias t='just default'
+alias ze='zellij'
+x() {
+    local prepared
+    prepared=$(autorun.sh) || return
+    [ -z "$prepared" ] || _productivity_edit_command "$prepared"
+}
 
 # Hermes Agent command
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac

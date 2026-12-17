@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Copy stdin to the platform clipboard. Shared by Bash, Zsh, and Nushell.
+# Over SSH it uses OSC 52, so the local terminal receives the text.
+set -euo pipefail
+
+die() { printf 'clip: %s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+if [ -n "${SSH_CONNECTION:-}" ]; then
+    printf '\033]52;c;'
+    base64 | tr -d '\n'
+    printf '\a'
+elif [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; then
+    have clip.exe || die "'clip.exe' is not installed"
+    exec clip.exe
+elif [ "$(uname -s)" = Darwin ]; then
+    have pbcopy || die "'pbcopy' is not installed"
+    exec pbcopy
+elif { [ -n "${WAYLAND_DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = wayland ]; } && have wl-copy; then
+    exec wl-copy
+elif have xclip; then
+    exec xclip -selection clipboard
+elif have wl-copy; then
+    die "'wl-copy' is installed, but no Wayland session was detected and 'xclip' is not installed"
+else
+    die "neither 'xclip' nor 'wl-copy' is installed"
+fi

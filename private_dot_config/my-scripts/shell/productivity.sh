@@ -1,6 +1,7 @@
 # Shared interactive Bash/Zsh helpers, matching the everyday Nushell shortcuts.
 # Clear old aliases before defining helpers (also permits re-sourcing).
-unalias c l ll cl cv mc gr fp cf vc y ch chf chd chp vh bm n nr na nc ports 2>/dev/null || :
+unalias c l ll cl cv mc gr fp cf vc y ch chf chd chp vh bm n nr na nc ports \
+    activate cla cyo cds dv dn dp fca he ji ni xe lf tsn 2>/dev/null || :
 
 l() {
     command ls-one-page "$@"
@@ -249,3 +250,161 @@ alias py='python3'
 alias sctl='systemctl'
 alias ports-tcp='list-ports.py --tcp'
 alias ports-all='somo'
+
+###############################################################################
+# Nushell parity: shortcuts that alias.nu defines, kept in step for Bash/Zsh.
+# Long helpers live in ~/.config/my-scripts/bin (clip, gh-pr-dashboard,
+# zellij-new, crc.sh, ...) so every shell runs the same script.
+###############################################################################
+
+# Python virtual environments
+activate() { . ./.venv/bin/activate; }
+alias dea='deactivate'
+
+# Claude Code and Codex with the local settings file
+_productivity_claude_local() {
+    command claude --settings "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/local-settings.json" "$@"
+}
+cla() { _productivity_claude_local "$@"; }
+cyo() { _productivity_claude_local --dangerously-skip-permissions "$@"; }
+cds() { cyo "$@"; }
+
+# Directories
+alias docs='cl -- "$HOME/gh/my-cubrid-docs"'
+alias jira='cl -- "$HOME/gh/my-cubrid-jira"'
+
+# Dirpick: cd to the directory chosen with Ctrl-G.
+dp() {
+    local action destination
+    action=$(command dirpick --json) || return
+    [ -n "$action" ] || return 0
+    # A sentinel preserves trailing newlines in the path.
+    destination=$(printf '%s' "$action" | command python3 -c '
+import json, sys
+action = json.load(sys.stdin)
+if action.get("action") != "cd" or not str(action.get("path", "")).startswith("/"):
+    sys.exit("dp: invalid Dirpick action")
+sys.stdout.write(action["path"] + "\x01")') || return
+    cl -- "${destination%$'\001'}"
+}
+
+# Files
+fca() {
+    local selected
+    selected=$(command file-picker.sh --no-ignore -- "$@") || return
+    [ -n "$selected" ] || return 0
+    printf '%s' "$selected" | command clip
+}
+lf() {
+    command eza "$@" -a -l --icons=always --color=always --sort=modified --only-files \
+        --show-symlinks --width="$(command tput cols)" | command less -rXFS
+}
+
+# Help text through bat; with no argument, act as a pipe filter.
+he() {
+    local text
+    if [ "$#" -eq 0 ]; then
+        command bat -p -l help
+        return
+    fi
+    text=$("$1" --help 2>/dev/null)
+    if [ -z "$text" ]; then
+        printf 'No help available for: %s\n' "$1"
+        return 1
+    fi
+    printf '%s\n' "$text" | command bat -p -l help
+}
+
+# Git and GitHub
+dv() {
+    local prepared
+    prepared=$(command git diffview -p "$@") || return
+    [ -z "$prepared" ] || _productivity_edit_command "$prepared"
+}
+dn() {
+    local prepared
+    prepared=$(command git diffnav -p "$@") || return
+    [ -z "$prepared" ] || _productivity_edit_command "$prepared"
+}
+alias chzdiff='chezmoi diff | diffnav'
+alias chezdiff='chzdiff'
+alias gfpa='git fetch --all --prune'
+alias glp='git-log-pick'
+alias glpr='git-log-pr'
+alias grbpr='git-rebase-pr.sh'
+alias gh_auth_login='BROWSER=echo gh auth login'
+alias ghcf='gh-clone-fuzzy.sh'
+alias ghcu='git-clone-user.sh'
+alias ghmy='gh search prs --author=@me --state=open'
+alias ghpd='gh-pr-dashboard'
+alias ghpr='gh-pr-url'
+alias ghrr='gh search prs --review-requested=@me --state=open'
+
+# Just
+ji() {
+    if [ "$#" -eq 0 ]; then
+        n
+    else
+        command just -f ./justfile -d . "$@"
+    fi
+}
+ni() { _productivity_pick_recipe ./.just/justfile; }
+xe() { nvim "$HOME/.local/share/chezmoi/private_dot_config/my-scripts/$(command detect-project.sh).just"; }
+alias nn='n'
+alias je='nvim ./justfile'
+alias ne='je'
+alias nie='nvim ./.just/justfile'
+alias nae='nvim "$HOME/.local/share/chezmoi/private_dot_config/my-scripts/justfile"'
+alias n1='just n1'
+alias n2='just n2'
+alias n3='just n3'
+alias n4='just n4'
+alias n5='just n5'
+alias n6='just n6'
+alias n7='just n7'
+alias n8='just n8'
+alias n9='just n9'
+alias nb='just nb'
+alias nbr='just build-run'
+alias ncb='just cb'
+alias nd='just nd'
+alias ns='just ns'
+alias np='just np'
+alias nt='just nt'
+
+# Tmux and Zellij
+alias ta='tmux a'
+tsn() {
+    [ "$#" -eq 1 ] || { printf 'Usage: tsn NAME\n' >&2; return 2; }
+    command tmux new -d -s "$1"
+}
+alias zs='zellij-new'
+alias zn='zellij-new'
+alias zv='SHELL=nu zellij-attach-or-new.sh vtabs'
+
+# Misc
+if command -v wslpath >/dev/null 2>&1; then
+    alias ii='explorer.exe'
+else
+    alias ii='xdg-open'
+fi
+alias battery="upower -e | fzf --preview='upower -i {}'"
+alias caps="gsettings set org.gnome.desktop.input-sources xkb-options \"['ctrl:nocaps']\""
+alias caps_reset='gsettings reset org.gnome.desktop.input-sources xkb-options'
+alias crc='crc.sh'
+alias e='cargo-run-example.sh'
+alias fm='fzf-make'
+alias fmake='fzf-make'
+alias hg='hgrep'
+alias lzpu='DOCKER_HOST=unix:///run/user/1000/podman/podman.sock lazydocker'
+alias mdsf='mdserve-fzf.sh'
+alias my-cargo-install='my-cargo-install.nu'
+alias perf-enable='sudo sysctl kernel.perf_event_paranoid=-1'
+alias pf='ps-fuzzy.sh'
+alias ppath='printf "%s\n" "$PATH" | tr ":" "\n"'
+alias re='rerun-on-enter.nu'
+alias rgf='rgf.sh'
+alias starbucks_archlinux='curl -v http://gstatic.com/generate_204'
+alias ts='tspin'
+alias w='which'
+alias wa='which -a'

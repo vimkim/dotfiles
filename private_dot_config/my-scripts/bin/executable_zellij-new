@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Start a NEW zellij session after fuzzy-picking a layout from
+# ~/.config/zellij/layouts. Shared by Bash, Zsh, and Nushell (`zs` / `zn`).
+# Usage: zellij-new [SESSION_NAME]   (omit to let zellij generate a name)
+set -euo pipefail
+
+layout_dir="$HOME/.config/zellij/layouts"
+layouts=$(find "$layout_dir" -maxdepth 1 -name '*.kdl' -printf '%f\n' 2>/dev/null |
+    sed 's/\.kdl$//' | sort)
+if [ -z "$layouts" ]; then
+    printf 'No layouts found in %s\n' "$layout_dir" >&2
+    exit 1
+fi
+
+chosen=$(printf '%s\n' "$layouts" |
+    fzf --height 60% --reverse --header 'Select layout for new zellij session') || true
+if [ -z "$chosen" ]; then
+    echo "No layout selected."
+    exit 0
+fi
+
+if [ -n "${1:-}" ]; then
+    # -n/--new-session-with-layout, NOT --layout: combined with -s/--session,
+    # --layout tries to add tabs to that (non-existent) session and aborts with
+    # "There is no active session!". -n always starts a fresh session.
+    exec zellij -s "$1" --new-session-with-layout "$chosen"
+fi
+exec zellij --layout "$chosen"

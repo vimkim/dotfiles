@@ -112,7 +112,6 @@ alias penv='env | fzf --exact -i'
 # lzd, lzds, lzp, and lzps are defined in the shared shell/productivity.sh.
 alias lazypodman='lzp'
 
-alias lzpu='DOCKER_HOST=unix:///run/user/1000/podman/podman.sock lazydocker'
 alias lazypodman_user='lzpu'
 
 ###############################################################################
@@ -135,12 +134,10 @@ alias lz='lazygit'
 alias lb='GIT_DIR=./bare.git.out GIT_WORK_TREE=$(pwd) lazygit'
 
 
-alias wa="which -a"
 which-alias() {
     alias | grep "^$1"
 }
 
-alias ppath='echo "$PATH" | tr ":" "\n" | nl'
 
 ## Safety Features
 # alias cp='cp -i' # removed: hangs non-interactive shells (claude code)
@@ -453,8 +450,6 @@ function github-clone {
 
 alias ghclone="github-clone"
 alias ghc='github-clone'
-alias ghcf='gh-clone-fuzzy.sh'
-alias ghcu='$MY_SCRIPTS/bin/git-clone-user.sh'
 
 function gitclonehash() {
     if [ $# -ne 2 ]; then
@@ -525,7 +520,6 @@ alias gpom='git pull origin main'
 
 ## git push
 alias gfp='git fetch --prune --all'
-alias gfpa='git fetch --prune --all'
 alias gp='git push'
 alias gps='git push'
 alias gpsoh='git push origin HEAD'
@@ -740,8 +734,6 @@ alias chezd='cd ~/.local/share/chezmoi'
 alias chzed='chezd' # for typo
 alias chezh='cd ~/.local/share/chezmoi'
 alias chezcd='cd ~/.local/share/chezmoi'
-alias chzdiff='chezmoi diff | diffnav'
-alias chezdiff='chzdiff'
 
 ## conf
 alias confd='cd ~/.config && echo "prefer using chezmoi edit"'
@@ -749,27 +741,13 @@ alias conf='confd'
 
 [[ -r $HOME/my-cubrid/aliases.sh ]] && source $HOME/my-cubrid/aliases.sh
 
-## cubrid knowledge dirs
-alias jira='cd /home/vimkim/gh/my-cubrid-jira'
-alias docs='cd /home/vimkim/gh/my-cubrid-docs'
+## cubrid knowledge dirs (docs, jira): shell/productivity.sh
 
 alias rrkernel='sudo sysctl kernel.perf_event_paranoid=1'
 alias rrkerneloff='sudo sysctl kernel.perf_event_paranoid=0'
 alias rrzen='sudo $HOME/temp/rr/scripts/zen_workaround.py'
 
-clip() {
-    if [[ -n ${SSH_CONNECTION:-} ]]; then
-        printf '\e]52;c;'
-        base64 | tr -d '\n'
-        printf '\a'
-    elif grep -qi microsoft /proc/version; then
-        clip.exe "$@"
-    elif [[ -n ${WAYLAND_DISPLAY:-} ]] && command -v wl-copy >/dev/null 2>&1; then
-        wl-copy "$@"
-    else
-        xclip -selection clipboard "$@"
-    fi
-}
+# clip is the shared ~/.config/my-scripts/bin/clip script.
 
 
 # yazi
@@ -834,7 +812,6 @@ alias jus='print -z "$(just.sh -j ./.user.justfile -d .)"'
 alias ja='print -z "$(just.sh -j $HOME/.config/my-scripts/justfile -d .)"'
 alias jc='ja'
 alias jg='ja'
-alias ncb='just cb'
 alias jge='nvim $MY_SCRIPTS/justfile'
 alias jae='nvim $MY_SCRIPTS/justfile'
 
@@ -847,7 +824,6 @@ just_print() {
   fi
 }
 alias j='just_print'
-alias je='v ./justfile'
 alias jr='print -z "$(just.sh -j $MY_CUBRID/remote/justfile -d .)"'
 alias jre='v $MY_CUBRID/remote/justfile'
 alias nre='jre'
@@ -902,27 +878,7 @@ alias kdpw='watch kubectl get pods -o wide'      # Watch pods with details
 
 alias kap='print -z "kubectl apply -f $(fzf)"'
 
-# cgdb
-cgdb-recent-core() {
-    local core_file=$(/bin/ls -t core* 2>/dev/null | head -n 1)
-    if [[ -z "$core_file" ]]; then
-        echo "No core files found in the current directory."
-        return 1
-    fi
-
-    # Extract the execfn field from the file command output
-    local executable=$(file "$core_file" | grep -o "execfn: '[^']*" | cut -d"'" -f2)
-
-    if [[ -z "$executable" ]]; then
-        echo "Could not determine the executable for $core_file."
-        return 1
-    fi
-
-    # Run gdb with the core file and the executable
-    echo "Analyzing core file: $core_file with executable: $executable"
-    cgdb "$executable" "$core_file"
-}
-alias crc='cgdb-recent-core'
+# crc (cgdb on the newest core file) is the shared crc.sh, aliased in shell/productivity.sh.
 
 forever() {
     args="$*"
@@ -962,7 +918,6 @@ alias lofree='lofree-fn-arch.sh'
 alias keyboard_fix='lofree-fn-arch.sh'
 alias m='man' # bat -l man -p
 alias ma='make'
-alias ne='je'
 alias ng='jg'
 alias nge='jge'
 alias ol='ollama'
@@ -980,12 +935,9 @@ alias t='just_print' # tldr -> just since I use just so frequently
 alias tl='tldr'
 alias u='uv'
 # alias v <- nvim
-alias w='which'
-alias wa='which -a'
 alias wg='wget'
 # alias y <- yazi
 # alias z <- zoxide, zellij
 
-alias battery="upower -e | fzf --preview='upower -i {}'"
 
 # alias end

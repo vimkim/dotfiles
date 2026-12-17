@@ -1,0 +1,83 @@
+#!/usr/bin/env python-modern
+"""List your open GitHub PRs grouped by review state, actionable ones first.
+
+Shared by Bash, Zsh (`ghpd`), and Nushell (`ghpd` reads `--json`).
+GraphQL is required because `gh search prs` does not expose reviewDecision.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+
+QUERY = """{ viewer { pullRequests(first: 50, states: OPEN,
+  orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {
+  number title isDraft reviewDecision repository { nameWithOwner } updatedAt } } } }"""
+
+# Things you can act on now sort first.
+PRIORITY = {
+    "CHANGES_REQUESTED": 0,
+    "APPROVED": 1,
+    "PENDING": 2,
+    "REVIEW_REQUIRED": 3,
+    "DRAFT": 4,
+}
+COLUMNS = ("repo", "pr", "state", "updated", "title")
+
+
+def pr_state(node):
+    if node["isDraft"]:
+        return "DRAFT"
+    return node["reviewDecision"] or "PENDING"
+
+
+def dashboard_rows(nodes):
+    rows = [
+        {
+            "repo": node["repository"]["nameWithOwner"],
+            "pr": f"#{node['number']}",
+            "state": pr_state(node),
+            "updated": node["updatedAt"][:10],
+            "title": node["title"],
+        }
+        for node in nodes
+    ]
+    # Within a state, the least recently updated PR comes first.
+    rows.sort(key=lambda row: (PRIORITY.get(row["state"], 5), row["updated"]))
+    return rows
+
+
+def format_table(rows):
+    if not rows:
+        return "No open pull requests."
+    widths = {
+        column: max(len(column), *(len(row[column]) for row in rows))
+        for column in COLUMNS[:-1]
+    }
+    lines = []
+    for row in [dict(zip(COLUMNS, COLUMNS)), *rows]:
+        cells = [row[column].ljust(widths[column]) for column in COLUMNS[:-1]]
+        lines.append("  ".join([*cells, row["title"]]))
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--json", action="store_true", help="print rows as a JSON array")
+    args = parser.parse_args()
+
+    result = subprocess.run(
+        ["gh", "api", "graphql", "-f", f"query={QUERY}"],
+        capture_output=True, text=True, check=False,
+    )
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        return result.returncode
+    nodes = json.loads(result.stdout)["data"]["viewer"]["pullRequests"]["nodes"]
+    rows = dashboard_rows(nodes)
+    print(json.dumps(rows) if args.json else format_table(rows))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
