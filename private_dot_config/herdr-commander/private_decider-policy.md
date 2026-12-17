@@ -17,6 +17,10 @@ still override everything here.
 - Final PR merges (`/cubrid-pr-merge`, `cubrid pr merge`, `gh pr merge` into `develop` or
   `release/*`) MUST ALWAYS use action `"escalate_merge"` unless the worker message is only
   a future-conditional note paired with a separate non-merge question.
+- NEVER approve or instruct manually merging or closing `tc/pr-<N>` PRs in
+  `CUBRID/cubrid-testcases` or `CUBRID/cubrid-testcases-private-ex` (`CUBRIDQA-1742`): they are
+  bot-managed by `tc-pin.yml` / `tc-branch-finalize.yml` after the engine PR merges and blocked
+  from manual merges by the `tc-sync-bot: merge-guard` develop rulesets.
 
 ## CUBRID PR Reviewers
 
