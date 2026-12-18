@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# agyr: pick a saved agy conversation with fzf and resume it (agy -r <id>).
+# Extra arguments are passed through to agy, e.g. `agyr --model X`.
+# An optional query can be given with AGYR_QUERY to prefill the fzf search.
+set -euo pipefail
+
+command -v agy >/dev/null || { echo "agyr: agy not found in PATH" >&2; exit 127; }
+command -v fzf >/dev/null || { echo "agyr: fzf not found in PATH" >&2; exit 127; }
+
+line=$(
+  agy conversations list --sort age --limit 0 \
+    | awk '$1 ~ /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/' \
+    | fzf --no-sort --tac --prompt='agy resume> ' --query="${AGYR_QUERY:-}" \
+          --header='ID  SIZE  MODIFIED  STATUS  TITLE'
+) || exit 0   # Esc / Ctrl-C in fzf: quit quietly
+
+id=${line%% *}
+[ -n "$id" ] || exit 0
+exec agy -r "$id" "$@"
