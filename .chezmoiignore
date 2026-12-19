@@ -16,3 +16,14 @@ tools
 # claude-account tokens are secrets; keep `chezmoi add` from capturing them.
 .local/state/claude-accounts
 .local/state/claude-accounts/**
+
+# Deploy the WSL Windows-interop fcvpn wrapper only on WSL.
+{{- $isWSL := false }}
+{{- if eq .chezmoi.os "linux" }}
+{{-   if contains "microsoft" (lower .chezmoi.kernel.osrelease) }}
+{{-     $isWSL = true }}
+{{-   end }}
+{{- end }}
+{{- if not $isWSL }}
+.local/bin/fcvpn
+{{- end }}

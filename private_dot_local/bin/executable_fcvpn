@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+is_wsl() {
+    [[ -n "${WSL_DISTRO_NAME:-}" ]] || grep -qi microsoft "${FCVPN_PROC_VERSION:-/proc/version}" 2>/dev/null
+}
+
+if ! is_wsl; then
+    printf '%s\n' 'fcvpn: this wrapper is for WSL only.' >&2
+    exit 1
+fi
+
+if command -v fcvpn.exe >/dev/null 2>&1; then
+    exec fcvpn.exe "$@"
+fi
+
+win_home="${FCVPN_WINDOWS_HOME:-}"
+if [[ -z "${win_home}" ]] && command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
+    win_profile="$(cd /mnt/c 2>/dev/null && cmd.exe /C 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r\n' || true)"
+    if [[ -n "${win_profile}" && "${win_profile}" != '%USERPROFILE%' ]]; then
+        win_home="$(wslpath -u "${win_profile}" 2>/dev/null || true)"
+    fi
+fi
+
+if [[ -z "${win_home}" && -n "${USER:-}" && -d "/mnt/c/Users/${USER}" ]]; then
+    win_home="/mnt/c/Users/${USER}"
+fi
+
+if [[ -n "${win_home}" && -x "${win_home}/.local/bin/fcvpn.exe" ]]; then
+    exec "${win_home}/.local/bin/fcvpn.exe" "$@"
+fi
+
+cat >&2 <<'EOF'
+fcvpn: Windows fcvpn.exe was not found on PATH or in %USERPROFILE%\.local\bin.
+Install forticlient-ipsec-cli from Windows PowerShell (e.g., `cd ~/temp/cubvpn-ipsec-windows; just install`).
+EOF
+exit 127

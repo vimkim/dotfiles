@@ -11,3 +11,6 @@
 .local/bin/herdr-sync-cbrd-pr-names
 .config/systemd/user/herdr-sync-cbrd-pr-names.service
 .config/systemd/user/herdr-sync-cbrd-pr-names.timer
+
+# Retired WSL SSL FortiVPN launcher (replaced by Windows IPsec fcvpn wrapper).
+.local/bin/my-wsl-fortivpn-launcher.sh
