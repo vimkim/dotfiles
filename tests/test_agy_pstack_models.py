@@ -10,16 +10,16 @@ EXPECTED_ROLES = {
     "perf-issue": "inherit-parent",
     "hillclimb": "inherit-parent",
     "judgment and prose": "inherit-parent",
-    "arena runners": "gemini-4-neon-high, claude-opus-5-5-high",
-    "arena cross-judge pool": "claude-opus-5-5-high, gemini-4-neon-high",
-    "swarm workers": "gemini-4-hydrogen-high",
-    "interrogate reviewers": "gemini-4-neon-high, claude-opus-5-5-high",
+    "arena runners": "gemini-4-neon-xhigh, claude-opus-5-5-high",
+    "arena cross-judge pool": "claude-opus-5-5-high, gemini-4-neon-xhigh",
+    "swarm workers": "gemini-helium-high",
+    "interrogate reviewers": "gemini-4-neon-xhigh, claude-opus-5-5-high",
 }
 
 ALLOWED_SLUGS = {
     "inherit-parent",
-    "gemini-4-neon-high",
-    "gemini-4-hydrogen-high",
+    "gemini-4-neon-xhigh",
+    "gemini-helium-high",
     "claude-opus-5-5-high",
 }
 
@@ -64,7 +64,7 @@ class AgyPstackModelsTest(unittest.TestCase):
         self.assertEqual(frontmatter.get("trigger"), "always_on")
         self.assertTrue(frontmatter.get("description"))
         self.assertIn("# defaults: 3", body_lines)
-        self.assertIn("# budget: medium (high)", body_lines)
+        self.assertIn("# budget: large (xhigh)", body_lines)
 
     def test_hybrid_roles_and_valid_antigravity_slugs(self):
         text = RULE_FILE.read_text(encoding="utf-8")
@@ -79,6 +79,8 @@ class AgyPstackModelsTest(unittest.TestCase):
                 self.assertNotIn("gpt-6.", token)
                 self.assertNotIn("-fast", token)
                 self.assertNotIn("claude-fable-", token)
+                self.assertNotIn("carbon", token)
+                self.assertNotIn("hydrogen", token)
 
 
 if __name__ == "__main__":
