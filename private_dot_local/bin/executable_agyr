@@ -1,19 +1,110 @@
 #!/usr/bin/env bash
 # agyr: pick a saved agy conversation with fzf and resume it (agy -r <id>).
-# Extra arguments are passed through to agy, e.g. `agyr --model X`.
-# An optional query can be given with AGYR_QUERY to prefill the fzf search.
+#
+# Ctrl-R rotates the filter, like atuin:
+#   dir    -> conversations started in the current directory
+#   repo   -> started anywhere under the current git repository root
+#   global -> everything except herdr-commander batch conversations
+#   all    -> everything
+# It opens in the first of dir, repo, global that has a match.
+#
+# Extra arguments go to agy, e.g. `agyr --model X`.
+# AGYR_QUERY prefills the fzf search.
+#
+# Directories come from agy's internal conversation_summaries.db. If that
+# query fails (sqlite3 missing, schema changed), agyr falls back to the
+# plain `agy conversations list` output without directory filtering.
 set -euo pipefail
+
+DB=${AGYR_DB:-$HOME/.gemini/antigravity-cli/conversation_summaries.db}
+BATCH_DIR=$HOME/.local/state/herdr-commander/batches
+MODES=(dir repo global all)
+
+repo_root() {
+  git rev-parse --show-toplevel 2>/dev/null || true
+}
+
+# One line per conversation, newest first: "<id>\t<when>  <dir>  <title>".
+query_db() {
+  [ -r "$DB" ] && command -v sqlite3 >/dev/null || return 1
+  sqlite3 -readonly -batch -noheader -separator $'\t' "$DB" "
+    SELECT conversation_id,
+           strftime('%Y-%m-%d %H:%M', substr(last_modified_time, 1, 19), 'localtime'),
+           replace(coalesce(json_extract(workspace_uris, '\$[0]'), ''), 'file://', ''),
+           replace(replace(title, char(10), ' '), char(9), ' ')
+    FROM conversation_summaries
+    ORDER BY last_modified_time DESC;"
+}
+
+# Print the fzf lines for one mode.
+list_mode() {
+  local mode=$1 rows root
+  if ! rows=$(query_db); then
+    agy conversations list --sort age --limit 0 \
+      | awk '$1 ~ /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/ { id = $1; sub(/^[^ ]+ +/, ""); print id "\t" $0 }' \
+      | tac
+    return
+  fi
+  root=$(repo_root)
+  printf '%s\n' "$rows" | awk -F'\t' \
+      -v mode="$mode" -v cwd="$PWD" -v root="$root" -v batch="$BATCH_DIR" -v home="$HOME" '
+    function under(d, base) { return base != "" && (d == base || index(d, base "/") == 1) }
+    {
+      d = $3
+      if (mode == "dir"    && d != cwd)          next
+      if (mode == "repo"   && !under(d, root))   next
+      if (mode == "global" && under(d, batch))   next
+      short = d
+      if (index(short, home) == 1) short = "~" substr(short, length(home) + 1)
+      if (length(short) > 36) short = "…" substr(short, length(short) - 34)
+      printf "%s\t%s  %-36s  %s\n", $1, $2, short, $4
+    }'
+}
+
+# fzf transform action for Ctrl-R. $1 is the current prompt, "agy [<mode>]> ".
+next_action() {
+  local cur=${1#agy [} i n=${#MODES[@]} next
+  cur=${cur%%]*}
+  for ((i = 0; i < n; i++)); do [ "${MODES[i]}" = "$cur" ] && break; done
+  next=${MODES[(i + 1) % n]}
+  # Skip repo outside a git repository: it would equal dir.
+  if [ "$next" = repo ] && [ -z "$(repo_root)" ]; then
+    next=${MODES[(i + 2) % n]}
+  fi
+  printf 'change-prompt(agy [%s]> )+reload(%q --agyr-list %s)+first' "$next" "$SELF" "$next"
+}
+
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+
+case "${1:-}" in
+  --agyr-list) list_mode "$2"; exit ;;
+  --agyr-next) next_action "$2"; exit ;;
+esac
 
 command -v agy >/dev/null || { echo "agyr: agy not found in PATH" >&2; exit 127; }
 command -v fzf >/dev/null || { echo "agyr: fzf not found in PATH" >&2; exit 127; }
 
+fzf_opts=(--no-sort --delimiter=$'\t' --with-nth=2.. --query="${AGYR_QUERY:-}")
+if query_db >/dev/null 2>&1; then
+  mode=global
+  for m in dir repo; do
+    [ "$m" = repo ] && [ -z "$(repo_root)" ] && continue
+    if [ -n "$(list_mode "$m")" ]; then mode=$m; break; fi
+  done
+  # fzf runs bind commands with $SHELL, which may be nu; force bash.
+  fzf_opts+=(--header="Ctrl-R: dir → repo → global → all" --with-shell='bash -c'
+             --bind="ctrl-r:transform:$(printf '%q' "$SELF") --agyr-next \"\$FZF_PROMPT\"")
+else
+  mode=all
+  fzf_opts+=(--header="agy summaries DB unreadable: no directory filter")
+fi
+
+# The prompt carries the mode; $FZF_PROMPT gives it back to --agyr-next.
 line=$(
-  agy conversations list --sort age --limit 0 \
-    | awk '$1 ~ /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/' \
-    | fzf --no-sort --tac --prompt='agy resume> ' --query="${AGYR_QUERY:-}" \
-          --header='ID  SIZE  MODIFIED  STATUS  TITLE'
+  list_mode "$mode" \
+    | fzf "${fzf_opts[@]}" --prompt="agy [$mode]> "
 ) || exit 0   # Esc / Ctrl-C in fzf: quit quietly
 
-id=${line%% *}
+id=${line%%$'\t'*}
 [ -n "$id" ] || exit 0
 exec agy -r "$id" "$@"
