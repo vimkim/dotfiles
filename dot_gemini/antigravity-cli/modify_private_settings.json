@@ -8,6 +8,10 @@ SHARED_SETTINGS = {
     "agentMode": "",
     "effort": "high",
     "model": "Orchestrator (Neon)",
+    "orchestrator": {
+        "planner": "Gemini Neon (High)",
+        "executor": "Gemini Helium (High)",
+    },
     "statusLine": {
         "type": "command",
         "command": "~/.gemini/antigravity-cli/statusline.sh",

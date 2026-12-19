@@ -50,6 +50,10 @@ class AgyModifySettingsTest(unittest.TestCase):
         self.assertEqual(data["effort"], "high")
         self.assertNotIn("enableTerminalSandbox", data)
         self.assertEqual(data["model"], "Orchestrator (Neon)")
+        self.assertEqual(
+            list(data["orchestrator"].items()),
+            [("planner", "Gemini Neon (High)"), ("executor", "Gemini Helium (High)")],
+        )
         self.assertEqual(data["toolPermission"], "always-proceed")
         self.assertEqual(
             list(data["statusLine"].items()),
@@ -68,6 +72,10 @@ class AgyModifySettingsTest(unittest.TestCase):
             '  "effort": "high",\n'
             '  "enableTerminalSandbox": false,\n'
             '  "model": "Orchestrator (Neon)",\n'
+            '  "orchestrator": {\n'
+            '    "planner": "Gemini Neon (High)",\n'
+            '    "executor": "Gemini Helium (High)"\n'
+            "  },\n"
             '  "statusLine": {\n'
             '    "type": "command",\n'
             '    "command": "~/.gemini/antigravity-cli/statusline.sh"\n'
@@ -86,6 +94,10 @@ class AgyModifySettingsTest(unittest.TestCase):
             '  "agentMode": "",\n'
             '  "effort": "high",\n'
             '  "model": "Orchestrator (Neon)",\n'
+            '  "orchestrator": {\n'
+            '    "planner": "Gemini Neon (High)",\n'
+            '    "executor": "Gemini Helium (High)"\n'
+            "  },\n"
             '  "statusLine": {\n'
             '    "type": "command",\n'
             '    "command": "~/.gemini/antigravity-cli/statusline.sh"\n'
@@ -116,6 +128,10 @@ class AgyModifySettingsTest(unittest.TestCase):
         self.assertEqual(merged["effort"], "high")
         self.assertNotIn("enableTerminalSandbox", merged)
         self.assertEqual(merged["model"], "Orchestrator (Neon)")
+        self.assertEqual(
+            list(merged["orchestrator"].items()),
+            [("planner", "Gemini Neon (High)"), ("executor", "Gemini Helium (High)")],
+        )
         self.assertEqual(merged["trustedWorkspaces"], ["/tmp/ws1"])
         self.assertEqual(merged["gcp"], {"project": "p1", "location": "us"})
         self.assertEqual(list(merged["statusLine"].keys()), ["type", "command"])
