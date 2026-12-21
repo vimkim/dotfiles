@@ -23,6 +23,10 @@ if sys.argv[1:] == ["--version"]:
     print("9.9.9")
     sys.exit(0)
 
+if os.environ.get("AY_ENV_LOG"):
+    with open(os.environ["AY_ENV_LOG"], "w", encoding="utf-8") as env_handle:
+        json.dump({"AY_TRUST_CWD": os.environ.get("AY_TRUST_CWD")}, env_handle)
+
 if os.isatty(0):
     with open(os.environ["AY_LOG"], "w", encoding="utf-8") as handle:
         json.dump(
@@ -58,17 +62,21 @@ class AyWrapperTest(unittest.TestCase):
             "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
             "AY_LOG": str(self.log),
         }
+        self.env.pop("AY_TRUST_CWD", None)
+        self.env.pop("AY_ENV_LOG", None)
 
     def run_ay(
         self,
         *args: str,
         env: dict[str, str] | None = None,
         stdin: str = "",
+        cwd: Path | str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [str(SCRIPT), *args],
             input=stdin,
             env=self.env if env is None else env,
+            cwd=cwd,
             text=True,
             capture_output=True,
             timeout=4,
@@ -172,6 +180,75 @@ class AyWrapperTest(unittest.TestCase):
                 "input": "",
             },
         )
+
+    def test_trust_cwd_injects_settings_when_matching_and_unsets_env(self) -> None:
+        work = self.root / "work"
+        work.mkdir()
+        env_log = self.root / "env.json"
+        result = self.run_ay(
+            "-i",
+            "hello",
+            cwd=work,
+            env={**self.env, "AY_TRUST_CWD": str(work), "AY_ENV_LOG": str(env_log)},
+        )
+        self.assertEqual(result.returncode, 7, result.stderr)
+        args = json.loads(result.stdout)["args"]
+        self.assertEqual(args[0], "--dangerously-skip-permissions")
+        self.assertEqual(args[1], "--settings")
+        self.assertEqual(json.loads(args[2]), {"trustedWorkspaces": [str(work.resolve())]})
+        self.assertEqual(args[3:], ["-i", "hello"])
+        self.assertEqual(json.loads(env_log.read_text(encoding="utf-8")), {"AY_TRUST_CWD": None})
+
+    def test_trust_cwd_mismatch_does_not_inject_settings_and_unsets_env(self) -> None:
+        work = self.root / "work"
+        other = self.root / "other"
+        work.mkdir()
+        other.mkdir()
+        env_log = self.root / "env.json"
+        result = self.run_ay(
+            "-i",
+            "hello",
+            cwd=work,
+            env={**self.env, "AY_TRUST_CWD": str(other), "AY_ENV_LOG": str(env_log)},
+        )
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout)["args"],
+            ["--dangerously-skip-permissions", "-i", "hello"],
+        )
+        self.assertEqual(json.loads(env_log.read_text(encoding="utf-8")), {"AY_TRUST_CWD": None})
+
+    def test_trust_cwd_respects_existing_settings_flag(self) -> None:
+        work = self.root / "work"
+        work.mkdir()
+        for existing in (["--settings", "{}"], ["--settings={}"]):
+            with self.subTest(existing=existing):
+                result = self.run_ay(
+                    *existing,
+                    cwd=work,
+                    env={**self.env, "AY_TRUST_CWD": str(work)},
+                )
+                self.assertEqual(result.returncode, 7, result.stderr)
+                self.assertEqual(
+                    json.loads(result.stdout)["args"],
+                    ["--dangerously-skip-permissions", *existing],
+                )
+
+    def test_trust_cwd_matches_via_symlink_and_deduplicates_paths(self) -> None:
+        real_dir = self.root / "real"
+        real_dir.mkdir()
+        link_dir = self.root / "link"
+        link_dir.symlink_to(real_dir)
+        result = self.run_ay(
+            cwd=link_dir,
+            env={**self.env, "AY_TRUST_CWD": str(real_dir)},
+        )
+        self.assertEqual(result.returncode, 7, result.stderr)
+        args = json.loads(result.stdout)["args"]
+        self.assertEqual(args[:2], ["--dangerously-skip-permissions", "--settings"])
+        trusted = json.loads(args[2])["trustedWorkspaces"]
+        self.assertEqual(len(trusted), len(set(trusted)))
+        self.assertIn(str(real_dir.resolve()), trusted)
 
 
 if __name__ == "__main__":

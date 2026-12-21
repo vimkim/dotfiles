@@ -38,4 +38,42 @@ case "${1:-}" in
         ;;
 esac
 
+trust_dir="${AY_TRUST_CWD:-}"
+unset AY_TRUST_CWD
+
+if [ -n "$trust_dir" ]; then
+    has_settings=0
+    for arg in "$@"; do
+        case "$arg" in
+            --)
+                break
+                ;;
+            --settings|--settings=*)
+                has_settings=1
+                break
+                ;;
+        esac
+    done
+    if [ "$has_settings" -eq 0 ]; then
+        trust_settings=$(
+            AY_TRUST_TARGET="$trust_dir" python3 - <<'PY' 2>/dev/null || true
+import json
+import os
+
+target = os.environ.get("AY_TRUST_TARGET", "").strip()
+if target:
+    cwd = os.getcwd()
+    real_cwd = os.path.realpath(cwd)
+    real_target = os.path.realpath(os.path.expanduser(target))
+    if real_cwd == real_target:
+        paths = list(dict.fromkeys([cwd, real_cwd]))
+        print(json.dumps({"trustedWorkspaces": paths}, separators=(",", ":")))
+PY
+        )
+        if [ -n "$trust_settings" ]; then
+            exec agy --dangerously-skip-permissions --settings "$trust_settings" "$@"
+        fi
+    fi
+fi
+
 exec agy --dangerously-skip-permissions "$@"
