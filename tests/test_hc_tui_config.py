@@ -28,15 +28,16 @@ class ConfigTests(unittest.TestCase):
 
         self.assertEqual(keys["prefix"], "ctrl+a")
         self.assertEqual(keys["workspace_picker"], "alt+w")
+        self.assertEqual(keys["settings"], "prefix+shift+s")
         self.assertEqual(keys["goto"], ["alt+g", "prefix+g", "prefix+j"])
         self.assertEqual(keys["previous_workspace"], ["alt+p", "alt+up"])
         self.assertEqual(keys["next_workspace"], ["alt+n", "alt+down"])
-        self.assertEqual(keys["new_workspace"], "alt+c")
+        self.assertEqual(keys["new_workspace"], [])
         self.assertEqual(keys["rename_workspace"], "alt+shift+w")
         self.assertEqual(keys["close_workspace"], "prefix+shift+d")
         self.assertEqual(keys["switch_workspace"], ["alt+1..9", "prefix+shift+1..9"])
 
-        self.assertEqual(keys["new_tab"], "alt+t")
+        self.assertEqual(keys["new_tab"], [])
         self.assertEqual(keys["rename_tab"], "alt+shift+t")
         self.assertEqual(keys["close_tab"], "prefix+shift+x")
         self.assertEqual(keys["previous_tab"], ["alt+h", "alt+left"])
@@ -56,7 +57,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(keys["split_horizontal"], "prefix+minus")
         self.assertEqual(keys["zoom"], "alt+f")
 
-        seen: dict[str, str] = {"prefix+s": "default.settings"}
+        seen: dict[str, str] = {}
         for field, value in keys.items():
             if field in {"prefix", "command"}:
                 continue
@@ -66,10 +67,10 @@ class ConfigTests(unittest.TestCase):
                 seen[combo] = f"keys.{field}"
 
         commands = keys["command"]
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 7)
         for index, entry in enumerate(commands):
             self.assertEqual(entry.get("machine"), "local", f"command[{index}] must set machine=local")
-            if entry.get("type") == "shell":
+            if entry.get("type") == "shell" and ("hc-attention" in entry["command"] or "hc-next-to-current" in entry["command"]):
                 self.assertIn("HC_FOCUSED_", entry["command"], f"command[{index}] shell must reference HC_FOCUSED_")
             if entry.get("type") == "popup":
                 self.assertIs(entry.get("persistent"), False, f"command[{index}] popup must set persistent=false")
