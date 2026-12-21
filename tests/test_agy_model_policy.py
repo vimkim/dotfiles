@@ -22,14 +22,19 @@ class AgyModelPolicyTest(unittest.TestCase):
             frontmatter[key.strip()] = value.strip()
 
         self.assertEqual(frontmatter.get("trigger"), "always_on")
-        self.assertTrue(frontmatter.get("description"))
+        description = frontmatter.get("description", "")
+        self.assertIn("Carbon", description)
+        self.assertIn("Helium", description)
+        self.assertNotIn("Hydrogen", description)
 
         body = "\n".join(lines[end_idx + 1 :])
         self.assertIn("Gemini Carbon", body)
+        self.assertIn("Gemini Helium", body)
+        self.assertIn("gemini-helium-*", body)
         self.assertIn("Gemini Hydrogen", body)
+        self.assertNotIn("gemini-4-hydrogen-*", body)
         self.assertIn("invoke_subagent", body)
         self.assertIn("swarm", body)
-        self.assertIn("Gemini Helium", body)
 
 
 if __name__ == "__main__":

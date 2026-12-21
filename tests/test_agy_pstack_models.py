@@ -12,14 +12,14 @@ EXPECTED_ROLES = {
     "judgment and prose": "inherit-parent",
     "arena runners": "gemini-4-neon-xhigh, claude-opus-5-5-high",
     "arena cross-judge pool": "claude-opus-5-5-high, gemini-4-neon-xhigh",
-    "swarm workers": "gemini-helium-high",
+    "swarm workers": "gemini-4-hydrogen-high",
     "interrogate reviewers": "gemini-4-neon-xhigh, claude-opus-5-5-high",
 }
 
 ALLOWED_SLUGS = {
     "inherit-parent",
     "gemini-4-neon-xhigh",
-    "gemini-helium-high",
+    "gemini-4-hydrogen-high",
     "claude-opus-5-5-high",
 }
 
@@ -80,7 +80,7 @@ class AgyPstackModelsTest(unittest.TestCase):
                 self.assertNotIn("-fast", token)
                 self.assertNotIn("claude-fable-", token)
                 self.assertNotIn("carbon", token)
-                self.assertNotIn("hydrogen", token)
+                self.assertNotIn("helium", token)
 
 
 if __name__ == "__main__":

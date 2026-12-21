@@ -10,7 +10,7 @@ SHARED_SETTINGS = {
     "model": "Orchestrator (Neon)",
     "orchestrator": {
         "planner": "Gemini Neon (High)",
-        "executor": "Gemini Helium (High)",
+        "executor": "Gemini Hydrogen (High)",
     },
     "statusLine": {
         "type": "command",

@@ -52,7 +52,7 @@ class AgyModifySettingsTest(unittest.TestCase):
         self.assertEqual(data["model"], "Orchestrator (Neon)")
         self.assertEqual(
             list(data["orchestrator"].items()),
-            [("planner", "Gemini Neon (High)"), ("executor", "Gemini Helium (High)")],
+            [("planner", "Gemini Neon (High)"), ("executor", "Gemini Hydrogen (High)")],
         )
         self.assertEqual(data["toolPermission"], "always-proceed")
         self.assertEqual(
@@ -74,7 +74,7 @@ class AgyModifySettingsTest(unittest.TestCase):
             '  "model": "Orchestrator (Neon)",\n'
             '  "orchestrator": {\n'
             '    "planner": "Gemini Neon (High)",\n'
-            '    "executor": "Gemini Helium (High)"\n'
+            '    "executor": "Gemini Hydrogen (High)"\n'
             "  },\n"
             '  "statusLine": {\n'
             '    "type": "command",\n'
@@ -96,7 +96,7 @@ class AgyModifySettingsTest(unittest.TestCase):
             '  "model": "Orchestrator (Neon)",\n'
             '  "orchestrator": {\n'
             '    "planner": "Gemini Neon (High)",\n'
-            '    "executor": "Gemini Helium (High)"\n'
+            '    "executor": "Gemini Hydrogen (High)"\n'
             "  },\n"
             '  "statusLine": {\n'
             '    "type": "command",\n'
@@ -130,7 +130,7 @@ class AgyModifySettingsTest(unittest.TestCase):
         self.assertEqual(merged["model"], "Orchestrator (Neon)")
         self.assertEqual(
             list(merged["orchestrator"].items()),
-            [("planner", "Gemini Neon (High)"), ("executor", "Gemini Helium (High)")],
+            [("planner", "Gemini Neon (High)"), ("executor", "Gemini Hydrogen (High)")],
         )
         self.assertEqual(merged["trustedWorkspaces"], ["/tmp/ws1"])
         self.assertEqual(merged["gcp"], {"project": "p1", "location": "us"})
