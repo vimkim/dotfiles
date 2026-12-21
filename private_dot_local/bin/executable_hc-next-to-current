@@ -578,7 +578,9 @@ def run_tab(rpc: HcRpc, target: str, cwd_override: str | None, label: str | None
             "name": label or "",
             "root": {"terminal": new_addr, "type": "pane"},
         }
-        active[new_space_key] = new_tab_key
+        if not no_focus:
+            active[new_space_key] = new_tab_key
+            doc["focus"] = new_addr
         doc["order"] = order
         doc["tabs"] = tabs_map
         doc["active"] = active

@@ -151,6 +151,7 @@ class HcNextToCurrentTests(FakeHcTestBase):
                     "value": {
                         "schema": 1,
                         "extra_tui": True,
+                        "focus": "t2",
                         "order": {"0:/space:9:app-space": ["space:9:app-space/tab:4:tabA", "space:9:app-space/tab:4:tabB", "space:9:app-space/tab:4:tabC"]},
                         "tabs": {},
                         "active": {},
@@ -184,6 +185,8 @@ class HcNextToCurrentTests(FakeHcTestBase):
 
         tui_doc = after["docs"]["hc-tui"]["value"]
         self.assertTrue(tui_doc["extra_tui"])
+        self.assertEqual(tui_doc["focus"], new_addr)
+        self.assertEqual(tui_doc["active"]["0:/space:9:app-space"], f"0:/{new_tab_id}")
         order = tui_doc["order"]["0:/space:9:app-space"]
         self.assertEqual(
             order,
@@ -220,6 +223,63 @@ class HcNextToCurrentTests(FakeHcTestBase):
         self.assertIn("herdr.space", after["label_calls"][0]["labels"])
         self.assertIn("herdr.tab", after["label_calls"][0]["labels"])
         self.assertNotIn("hc-tui-focus", after["docs"])
+        self.assertNotIn("focus", after["docs"]["hc-tui"]["value"])
+        self.assertEqual(after["docs"]["hc-tui"]["value"]["active"], {})
+
+    def test_tab_no_focus_preserves_existing_hc_tui_focus_and_active(self) -> None:
+        fixture = {
+            "terminals": [
+                {"address": "t1", "created_ms": 10, "cwd": "/repo/app", "state": "live", "labels": {}},
+            ],
+            "docs": {
+                "herdr-app": {
+                    "version": 1,
+                    "value": {
+                        "spaces": [
+                            {
+                                "id": "app-space",
+                                "name": "",
+                                "folder": "/repo/app",
+                                "tabs": [
+                                    {"id": "tabA", "name": "A", "root": {"type": "block", "content": {"terminal": "t1"}}},
+                                ],
+                            }
+                        ],
+                    },
+                },
+                "hc-tui": {
+                    "version": 2,
+                    "value": {
+                        "schema": 1,
+                        "focus": "t1",
+                        "order": {"0:/space:9:app-space": ["space:9:app-space/tab:4:tabA"]},
+                        "tabs": {},
+                        "active": {"0:/space:9:app-space": "0:/space:9:app-space/tab:4:tabA"},
+                    },
+                },
+            },
+        }
+        self.install_fake_hc(fixture)
+        res = subprocess.run(
+            [str(HC_NEXT), "tab", "--terminal", "t1", "--no-focus", "--json"],
+            capture_output=True,
+            text=True,
+            env=self.env(),
+            timeout=5,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        payload = json.loads(res.stdout)
+        new_tab_id = payload["new_tab_id"]
+        after = json.loads((self.state / "fixture.json").read_text())
+        self.assertNotIn("hc-tui-focus", after["docs"])
+        tui_doc = after["docs"]["hc-tui"]["value"]
+        self.assertEqual(tui_doc["focus"], "t1")
+        self.assertEqual(tui_doc["active"]["0:/space:9:app-space"], "0:/space:9:app-space/tab:4:tabA")
+        self.assertEqual(
+            tui_doc["order"]["0:/space:9:app-space"],
+            ["space:9:app-space/tab:4:tabA", new_tab_id],
+        )
+        self.assertIn(f"0:/{new_tab_id}", tui_doc["tabs"])
 
     def test_workspace_inserts_below_current_including_fallback_materialization(self) -> None:
         fixture = {
