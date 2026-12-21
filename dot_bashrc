@@ -168,10 +168,6 @@ fi
 
 alias which="which -a"
 
-if command -v dust >/dev/null 2>&1; then
-    alias du='dust'
-fi
-
 ## Safety Features
 alias cp='cp -i' # confirm before overwriting something
 alias mv='mv -i' # confirm before overwriting something

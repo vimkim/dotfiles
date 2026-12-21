@@ -36,11 +36,6 @@ function command_exists {
     command -v "$1" >/dev/null 2>&1
 }
 
-# Conditionally set alias for `dust`
-if (( $+commands[dust] )); then
-    alias du='dust'
-fi
-
 # Conditionally set alias for `bat`
 if (( $+commands[bat] )); then
     alias cat='bat'
