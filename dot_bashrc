@@ -157,23 +157,14 @@ alias vimprofile="$EDITOR ~/.vimrc"
 # System aliases
 
 if command -v eza >/dev/null 2>&1; then
-    alias ls='eza -aF'
     alias la='eza -laF'
     alias lsd='eza -laF --only-dirs'
 else
-    alias ls='ls -aF'
     alias la='ls -lAF'
     alias lsd='ls -lAF --color=auto --group-directories-first | grep --color=never "^d"'
 fi
 
-alias which="which -a"
-
-## Safety Features
-alias cp='cp -i' # confirm before overwriting something
-alias mv='mv -i' # confirm before overwriting something
-
 ## Navigation aliases
-alias cd='cl'
 
 if command -v fd >/dev/null 2>&1; then
     _fd_cmd=fd
@@ -200,7 +191,6 @@ alias myip='curl http://ipecho.net/plain echo' # External IP address
 
 # Git Aliases
 alias ga='git add'
-alias gc='git commit'
 alias gcm='git commit -m'
 
 ## git diff
@@ -225,7 +215,6 @@ alias gpsoh='git push origin HEAD'
 alias gpoh='git push origin HEAD'
 
 ## git status
-alias gs='git status'
 alias gst='git status'
 
 ## git switch
@@ -250,13 +239,11 @@ alias py='python3'
 
 ## docker
 alias doc='docker' # Never use do. It is part of zsh shell grammar.
-alias dc='docker compose'
 alias dco='docker compose'
 alias dcu='docker compose up'
 alias dcub='docker compose up --build'
 alias dcd='docker compose down'
 alias dcr='docker compose run'
-alias dcb='docker compose build'
 alias dcl='docker compose logs'
 
 # wsl aliases

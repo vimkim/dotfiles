@@ -18,14 +18,6 @@ def fp [query?: string] {
   __pick_file_path ($query | default "")
 }
 
-def fc [query?: string] {
-  let selected = (^file-picker.sh --no-hidden -- ($query | default "") | str trim)
-
-  if $selected != "" {
-    $selected | clip
-  }
-}
-
 def fca [query?: string] {
   let selected = (^file-picker.sh --no-ignore -- ($query | default "") | str trim)
 

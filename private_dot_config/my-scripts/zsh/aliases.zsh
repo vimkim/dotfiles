@@ -28,7 +28,6 @@ alias gdbinit="$CHEZ_EDITOR ~/.config/gdb/gdbinit"
 # alias rm='rm -i'
 # alias rm='trash'
 
-alias ls='ls -aF'
 alias la='ls -lAF'
 
 # Function to check if a command exists
@@ -38,7 +37,6 @@ function command_exists {
 
 # Conditionally set alias for `bat`
 if (( $+commands[bat] )); then
-    alias cat='bat'
     alias bh='bat -l help'
     export MANPAGER="sh -c 'sed -u -e \"s/\\x1B\[[0-9;]*m//g; s/.\\x08//g\" | bat -p -lman'" # as recommended in bat repo readme
 
@@ -52,8 +50,6 @@ fi
 
 if (( $+commands[delta] )); then
     _cached_source delta-comp 'delta --generate-completion zsh'
-elif (( $+commands[difft] )); then
-    alias diff='difft --color=always'
 fi
 
 if (( $+commands[eza] )); then
@@ -66,17 +62,7 @@ if (( $+commands[eza] )); then
     alias la='lss'
     alias llsz="eza --no-user --no-permissions $EZA_LONG_OPTIONS --icons --total-size --sort=size -r"
     alias lll="eza $EZA_LONG_OPTIONS $EZA_SORT_MODIFIED --header --inode | less -RFiX" # no icons since modern less -r usage not recommended
-
-    function my-list-long() {
-        # git_root=$(git rev-parse --show-toplevel 2>/dev/null)
-        # if [[ -n $git_root ]]; then
-        #     my-git-status
-        # fi
-        eza --no-user --no-permissions $EZA_LONG_OPTIONS --icons $EZA_SORT_MODIFIED --grid $@
-    }
-    alias ls='my-list-long'
 elif (( $+commands[lsd] )); then
-    alias ls='lsd -aF'
     alias la='lsd -laF'
     alias llg='lsd -laF --git'
 fi
@@ -141,7 +127,6 @@ which-alias() {
 ## editor aliases
 alias nv='nvim'
 alias v='nvim'
-alias vim='nvim'
 alias ovim='command vim'
 alias ov='ovim'
 alias vv='vc'
@@ -227,7 +212,6 @@ function cdfile() {
     fi
 }
 
-alias cd='cl'
 alias cr='DIR=$(dirs -v | sed "1d" | head -n 20 | awk '\''{print $2}'\'' | fzf --height 60% --reverse) && [[ -n $DIR ]] && eval cd "$DIR"'
 alias co='popd >/dev/null'
 
@@ -285,7 +269,6 @@ alias myip='curl http://ipecho.net/plain' # External IP address
 export MYFZF_OPS=(--height 40% --reverse)
 # Git Aliases
 # alias ga='git add'
-alias gc='git commit'
 alias gcm='git commit -m'
 alias gcv='git commit --verbose'
 alias git_checkout_child='git checkout $(git log --all --ancestry-path ^HEAD --format=format:%H | tail -n 1)'
@@ -481,22 +464,22 @@ export FORGIT_LOG_FORMAT=$GIT_PRETTY_FORMAT
 
 export GL_OPS_DEFAULT=(--graph --oneline --color --date-order)
 export GL_OPS=''
-git-log() {
+_zsh_git_log() {
     GIT_PAGER="less -iRFSX" git log $GL_OPS_DEFAULT $GL_OPS --pretty=format:"$GIT_PRETTY_FORMAT" $@
 }
-alias gl='git-log'
-alias gla='GL_OPS=(--all) git-log'
-alias gloga='GL_OPS=(--all) git-log'
-alias gla-topo='GL_OPS=(--all --topo-order) git-log'
-alias gla-date='GL_OPS=(--all --date-order) git-log'
-alias gla-author-date='GL_OPS=(--all --author-date-order) git-log'
-alias glh='git-log HEAD' # useful when followed by a branch like develop
-alias gld='git-log develop HEAD'
-alias glstat='GL_OPS=(--stat) GIT_PRETTY_FORMAT="$GIT_PRETTY_FORMAT%n" git-log'
-alias glogastat='GL_OPS=(--all --stat) GIT_PRETTY_FORMAT="$GIT_PRETTY_FORMAT%n" git-log'
-alias git-log-upstream-head='git-log $(git rev-parse upstream/$(git rev-parse --abbrev-ref HEAD)) HEAD'
-alias git-log-origin-head='git-log $(git rev-parse origin/$(git rev-parse --abbrev-ref HEAD)) HEAD'
-alias git-log-cub-head='git-log $(git rev-parse cub/$(git rev-parse --abbrev-ref HEAD)) HEAD'
+alias gl='_zsh_git_log'
+alias gla='GL_OPS=(--all) _zsh_git_log'
+alias gloga='GL_OPS=(--all) _zsh_git_log'
+alias gla-topo='GL_OPS=(--all --topo-order) _zsh_git_log'
+alias gla-date='GL_OPS=(--all --date-order) _zsh_git_log'
+alias gla-author-date='GL_OPS=(--all --author-date-order) _zsh_git_log'
+alias glh='_zsh_git_log HEAD' # useful when followed by a branch like develop
+alias gld='_zsh_git_log develop HEAD'
+alias glstat='GL_OPS=(--stat) GIT_PRETTY_FORMAT="$GIT_PRETTY_FORMAT%n" _zsh_git_log'
+alias glogastat='GL_OPS=(--all --stat) GIT_PRETTY_FORMAT="$GIT_PRETTY_FORMAT%n" _zsh_git_log'
+alias git-log-upstream-head='_zsh_git_log $(git rev-parse upstream/$(git rev-parse --abbrev-ref HEAD)) HEAD'
+alias git-log-origin-head='_zsh_git_log $(git rev-parse origin/$(git rev-parse --abbrev-ref HEAD)) HEAD'
+alias git-log-cub-head='_zsh_git_log $(git rev-parse cub/$(git rev-parse --abbrev-ref HEAD)) HEAD'
 alias gluh='git-log-upstream-head'
 alias gloh='git-log-origin-head'
 alias glch='git-log-cub-head'
@@ -525,7 +508,6 @@ function my-git-status() {
     "$MY_SCRIPTS/gst.sh"
 }
 alias gst="my-git-status"
-alias gs='gst'
 
 ## git switch
 alias gb='git branch'
@@ -687,13 +669,11 @@ alias cmbdi='cmake --build --preset debug --target install'
 
 ## docker
 alias doc='docker' # Never use do. It is part of zsh shell grammar.
-alias dc='docker compose'
 alias dco='docker compose'
 alias dcu='docker compose up'
 alias dcub='docker compose up --build'
 alias dcd='docker compose down'
 alias dcr='docker compose run'
-alias dcb='docker compose build'
 alias dcl='docker compose logs'
 
 # nix aliases
@@ -790,9 +770,6 @@ alias goo='open https://google.com'
 alias arxivtotext='arxiv2text'
 
 alias tj='tjournal'
-
-# colorize
-alias ip='ip -c=always'
 
 # taskwarrior
 alias tw='taskwarrior-tui'

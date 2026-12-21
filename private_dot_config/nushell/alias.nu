@@ -83,19 +83,19 @@ def --env --wrapped ji [...args: string@"nu-complete just-recipes"] {
 }
 alias j = just
 
-# jj/nn/jc: fzf-pick a recipe, then paste `just <recipe>` onto the prompt
+# n/nn/jc: fzf-pick a recipe, then paste `just <recipe>` onto the prompt
 # (instead of running it inside `just --choose`). Pressing Enter runs it AND
 # lets the atuin pre_execution hook record `just <recipe>`, so Ctrl-R can
 # recall the exact recipe later. Editable too — add args before Enter.
-def --env jj [] {
+def --env _just_pick [] {
     let recipe = (just-pick-and-print.nu -f ./justfile -d . | str trim)
     if ($recipe | is-not-empty) {
         commandline edit $"just ($recipe)"
     }
 }
-alias n = jj
-alias nn = jj
-alias jc = jj
+alias n = _just_pick
+alias nn = _just_pick
+alias jc = _just_pick
 alias je = nvim ./justfile
 alias ne = je
 def --env ni [] {
@@ -169,7 +169,6 @@ alias nd = just nd
 alias ns = just ns
 alias np = just np
 alias nt = just nt
-alias nl = just nl
 
 ###############################################################################
 # Yazi
@@ -322,7 +321,6 @@ def tsn [name: string] { tmux new -d -s $name }
 alias ts = tspin
 # alias todo = nvim ~/.todo.md # replaced with vimkim/todo
 alias v = nvim
-alias w = which
 alias wa = which -a
 source ~/.config/nushell/bookmark.nu
 alias ba = bm add

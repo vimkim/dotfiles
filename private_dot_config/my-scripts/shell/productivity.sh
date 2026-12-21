@@ -1,6 +1,6 @@
 # Shared interactive Bash/Zsh helpers, matching the everyday Nushell shortcuts.
 # Clear old aliases before defining helpers (also permits re-sourcing).
-unalias c l ll cl cv mc gr fp cf vc y ch chf chd chp vh bm n nr nre na nc ports \
+unalias c l ll cl cv mc gr fp cf vc y ch chf chd chp vh bm n nr nre na ports \
     activate cla cyo cds dv dn dp fca he ji ni xe lf tsn hc-tui 2>/dev/null || :
 
 l() {
@@ -194,7 +194,6 @@ nr() {
     fi
 }
 nre() { "${EDITOR:-nvim}" "${MY_REMOTES:-$HOME/gh/my-remotes}/justfile"; }
-nc() { _productivity_pick_recipe "${MY_CUBRID:-$HOME/my-cubrid}/cubrid-justfiles/justfile"; }
 
 mc() {
     [ "$#" -eq 1 ] || { printf 'Usage: mc DIR\n' >&2; return 2; }
@@ -207,7 +206,6 @@ gr() {
     cl -- "$directory"
 }
 alias gcd='gr'
-alias pr='gr'
 alias pcd='gr'
 
 fp() { command file-picker.sh -- "$@"; }
@@ -414,7 +412,6 @@ alias re='rerun-on-enter.nu'
 alias rgf='rgf.sh'
 alias starbucks_archlinux='curl -v http://gstatic.com/generate_204'
 alias ts='tspin'
-alias w='which'
 alias wa='which -a'
 
 # Launch hc-tui with its own config so it does not collide with herdr's config.toml.

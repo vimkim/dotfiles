@@ -50,7 +50,7 @@ class ShellProductivityTests(unittest.TestCase):
     def run_shell(self, shell, code, listing=False):
         prefix = ["--noprofile", "--norc"] if shell == "bash" else ["-f"]
         setup = ('alias c=false l=false cf=false vc=false y=false '
-                 'ch=false n=false nr=false na=false nc=false; source "$PRODUCTIVITY_SOURCE"; ')
+                 'ch=false n=false nr=false na=false; source "$PRODUCTIVITY_SOURCE"; ')
         if shell == "bash":
             setup = 'shopt -s expand_aliases; ' + setup
         if not listing:
@@ -249,11 +249,9 @@ class ShellProductivityTests(unittest.TestCase):
 
     def test_just_picker_paths_quoting_cancellation_and_errors(self):
         self.install_recipe_picker()
-        self.env["MY_CUBRID"] = str(self.root / "CUBRID's $workspace")
         self.env["MY_REMOTES"] = str(self.root / "Remotes' $workspace")
         paths = {"n": "./justfile", "na": str(self.home / ".config/my-scripts/justfile"),
-                 "nr": self.env["MY_REMOTES"] + "/justfile",
-                 "nc": self.env["MY_CUBRID"] + "/cubrid-justfiles/justfile"}
+                 "nr": self.env["MY_REMOTES"] + "/justfile"}
         for shell in self.shells():
             for shortcut, path in paths.items():
                 with self.subTest(shell=shell, shortcut=shortcut):

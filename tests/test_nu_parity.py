@@ -21,7 +21,7 @@ activate dea cla cyo cds docs jira dp fca lf he dv dn chzdiff chezdiff gfpa glp
 glpr grbpr gh_auth_login ghcf ghcu ghmy ghpd ghpr ghrr ji ni xe nn je ne nie nae
 n1 n2 n3 n4 n5 n6 n7 n8 n9 nb nbr ncb nd ns np nt ta tsn zs zn zv ii battery caps
 caps_reset crc e fm fmake hg hc-tui lzpu mdsf my-cargo-install perf-enable pf ppath re
-rgf starbucks_archlinux ts w wa
+rgf starbucks_archlinux ts wa
 """.split()
 
 
