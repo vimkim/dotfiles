@@ -379,6 +379,189 @@ class HcSortWorkspacesTests(FakeHcTestBase):
             ["hc-commander", "app-2", "app-10", "CBRD-200", "CBRD-100", "CBRD-100-fix"],
         )
 
+    def test_sort_prefers_live_where_and_foreground_cwd_over_stale_metadata(self) -> None:
+        fixture = {
+            "terminals": [
+                {
+                    "address": "t1",
+                    "created_ms": 10,
+                    "cwd": "/w/CBRD-27791-pr-8848",
+                    "foreground": {"cwd": "/home/u/.local/share/chezmoi"},
+                    "state": "live",
+                    "labels": {"where": "chezmoi / 1"},
+                },
+                {
+                    "address": "t2",
+                    "created_ms": 20,
+                    "cwd": "/w/chezmoi",
+                    "foreground": {"cwd": "/w/omp-start"},
+                    "state": "live",
+                    "labels": {"where": "omp-start / 1"},
+                },
+                {
+                    "address": "t3",
+                    "created_ms": 25,
+                    "cwd": "/w/omp-start",
+                    "foreground": {"cwd": "/w/ay-speedup"},
+                    "state": "live",
+                    "labels": {"where": "omp-start / 2"},
+                },
+                {
+                    "address": "t4",
+                    "created_ms": 30,
+                    "cwd": "/w/omp-start",
+                    "foreground": {"cwd": "/w/hcc-mobile"},
+                    "state": "live",
+                    "labels": {"where": "hcc-mobile / 1"},
+                },
+                {
+                    "address": "t5",
+                    "created_ms": 40,
+                    "cwd": "/w/CBRD-100",
+                    "foreground": {"cwd": "/w/CBRD-100"},
+                    "state": "live",
+                    "labels": {"hcc.managed": "1", "where": "CBRD-100 / 1"},
+                },
+            ],
+            "docs": {
+                "herdr-app": {
+                    "version": 1,
+                    "value": {
+                        "spaces": [
+                            {
+                                "id": "CBRD-100",
+                                "name": "",
+                                "folder": "/w/CBRD-100",
+                                "tabs": [{"id": "lead", "name": "", "root": {"type": "block", "content": {"terminal": "t5"}}}],
+                            },
+                            {
+                                "id": "3030b2c5dd62c0cbdc806c61c52e83a9",
+                                "name": "",
+                                "folder": "/w/CBRD-27791-pr-8848",
+                                "tabs": [{"id": "tab1", "name": "", "root": {"type": "block", "content": {"terminal": "t1"}}}],
+                            },
+                            {
+                                "id": "c1c0ad932ddf4b97a98fef67695c984c",
+                                "name": "",
+                                "folder": "/w/omp-start",
+                                "tabs": [{"id": "tab2", "name": "", "root": {"type": "block", "content": {"terminal": "t4"}}}],
+                            },
+                            {
+                                "id": "3dc4be0704303b6df3d3cbb944d4a50b",
+                                "name": "old-name",
+                                "folder": "/w/chezmoi",
+                                "tabs": [
+                                    {"id": "tab3", "name": "", "root": {"type": "block", "content": {"terminal": "t2"}}},
+                                    {"id": "tab4", "name": "", "root": {"type": "block", "content": {"terminal": "t3"}}},
+                                ],
+                            },
+                        ]
+                    },
+                }
+            },
+        }
+        self.install_fake_hc(fixture)
+
+        dry = subprocess.run([str(HC_SORT), "--dry-run", "--json"], capture_output=True, text=True, env=self.env(), timeout=5)
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        data = json.loads(dry.stdout)
+        self.assertEqual(
+            [w["label"] for w in data["final_order"]],
+            ["chezmoi", "hcc-mobile", "omp-start", "CBRD-100"],
+        )
+
+    def test_sort_foreground_cwd_fallback_without_where_and_preserves_explicit_name(self) -> None:
+        fixture = {
+            "terminals": [
+                {
+                    "address": "t1",
+                    "created_ms": 10,
+                    "cwd": "/w/CBRD-27791-pr-8848",
+                    "foreground": {"cwd": "/w/ignored-finished"},
+                    "state": "finished",
+                    "labels": {},
+                },
+                {
+                    "address": "t2",
+                    "created_ms": 15,
+                    "cwd": "/w/CBRD-27791-pr-8848",
+                    "foreground": {"cwd": "/w/ignored-closed"},
+                    "state": "live",
+                    "labels": {},
+                },
+                {
+                    "address": "t3",
+                    "created_ms": 20,
+                    "cwd": "/w/CBRD-27791-pr-8848",
+                    "foreground": {"cwd": "/home/u/.local/share/chezmoi"},
+                    "state": "live",
+                    "labels": {},
+                },
+                {
+                    "address": "t4",
+                    "created_ms": 30,
+                    "cwd": "/w/other",
+                    "foreground": {"cwd": "/w/other"},
+                    "state": "live",
+                    "labels": {},
+                },
+                {
+                    "address": "t5",
+                    "created_ms": 40,
+                    "cwd": "/w/CBRD-200",
+                    "foreground": {"cwd": "/w/CBRD-200"},
+                    "state": "live",
+                    "labels": {},
+                },
+            ],
+            "docs": {
+                "hc-tui": {
+                    "version": 1,
+                    "value": {
+                        "closed": {"t2": {"created_ms": 15}},
+                    },
+                },
+                "herdr-app": {
+                    "version": 1,
+                    "value": {
+                        "spaces": [
+                            {
+                                "id": "CBRD-200",
+                                "name": "",
+                                "folder": "/w/CBRD-200",
+                                "tabs": [{"id": "lead", "name": "", "root": {"type": "block", "content": {"terminal": "t5"}}}],
+                            },
+                            {
+                                "id": "named-ws",
+                                "name": "custom-ws",
+                                "folder": "/w/old-folder",
+                                "tabs": [{"id": "lead", "name": "", "root": {"type": "block", "content": {"terminal": "t4"}}}],
+                            },
+                            {
+                                "id": "opaque-space",
+                                "name": "",
+                                "folder": "/w/CBRD-27791-pr-8848",
+                                "tabs": [
+                                    {"id": "tab1", "name": "", "root": {"type": "block", "content": {"terminal": "t1"}}},
+                                    {"id": "tab2", "name": "", "root": {"type": "block", "content": {"terminal": "t2"}}},
+                                    {"id": "tab3", "name": "", "root": {"type": "block", "content": {"terminal": "t3"}}},
+                                ],
+                            },
+                        ]
+                    },
+                },
+            },
+        }
+        self.install_fake_hc(fixture)
+
+        dry = subprocess.run([str(HC_SORT), "--dry-run", "--json"], capture_output=True, text=True, env=self.env(), timeout=5)
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        data = json.loads(dry.stdout)
+        self.assertEqual(
+            [w["label"] for w in data["final_order"]],
+            ["chezmoi", "custom-ws", "CBRD-200"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

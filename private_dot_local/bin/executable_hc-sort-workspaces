@@ -195,6 +195,60 @@ def collect_app_tree_terminals(node: object, out: set[str]) -> None:
                 collect_app_tree_terminals(item, out)
 
 
+def collect_app_tree_terminals_ordered(node: object, out: list[str]) -> None:
+    """Collect terminal addresses from a layout tree in display order."""
+    if not isinstance(node, dict):
+        return
+    if node.get("type") == "block":
+        content = node.get("content")
+        if isinstance(content, dict) and isinstance(content.get("terminal"), str):
+            out.append(content["terminal"])
+        return
+    for key in ("children", "floating"):
+        items = node.get(key)
+        if isinstance(items, list):
+            for item in items:
+                collect_app_tree_terminals_ordered(item, out)
+
+
+def collect_space_terminals(space: dict) -> list[str]:
+    """Return unique terminal addresses in a space, preserving tab and pane order."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for tab in space.get("tabs") or []:
+        if not isinstance(tab, dict):
+            continue
+        addrs: list[str] = []
+        collect_app_tree_terminals_ordered(tab.get("root"), addrs)
+        for addr in addrs:
+            if addr not in seen:
+                seen.add(addr)
+                ordered.append(addr)
+    return ordered
+
+
+def where_space_label(terminal: dict) -> str:
+    """Extract the sidebar space name from a terminal's `where` label."""
+    labels = terminal.get("labels")
+    if not isinstance(labels, dict):
+        return ""
+    where = labels.get("where")
+    if not isinstance(where, str) or " / " not in where:
+        return ""
+    return where.split(" / ", 1)[0].strip()
+
+
+def foreground_cwd_label(terminal: dict) -> str:
+    """Extract the basename of a live terminal's current foreground cwd."""
+    fg = terminal.get("foreground")
+    if not isinstance(fg, dict):
+        return ""
+    fg_cwd = fg.get("cwd")
+    if not isinstance(fg_cwd, str) or not fg_cwd.strip():
+        return ""
+    return basename(fg_cwd.strip())
+
+
 def materialize_local_fallback_spaces(
     existing_spaces: list[dict],
     terminals: list[dict],
@@ -290,10 +344,24 @@ def materialize_local_fallback_spaces(
     return fallback_spaces
 
 
-def space_display_label(space: dict) -> str:
+def space_display_label(space: dict, live_by_addr: dict[str, dict] | None = None) -> str:
+    """Resolve a space's display label, preferring live sidebar state over stale metadata."""
+    space_terms = [
+        live_by_addr[addr]
+        for addr in (collect_space_terminals(space) if live_by_addr else ())
+        if addr in live_by_addr
+    ]
+    for term in space_terms:
+        where_label = where_space_label(term)
+        if where_label:
+            return where_label
     name = str(space.get("name") or "").strip()
     if name:
         return name
+    for term in space_terms:
+        fg_label = foreground_cwd_label(term)
+        if fg_label:
+            return fg_label
     folder = str(space.get("folder") or "").strip()
     if folder:
         return basename(folder)
@@ -331,14 +399,29 @@ def sort_workspaces(
         if not isinstance(terminals, list):
             raise SortError("terminal.list returned invalid terminals")
 
+        tui_doc = tui_res.get("value")
+        live_by_addr: dict[str, dict] = {}
+        for term in terminals:
+            if not isinstance(term, dict):
+                continue
+            addr = term.get("address")
+            if not isinstance(addr, str) or not addr:
+                continue
+            if term.get("state") == "finished" or is_closed_in_hc_tui(term, tui_doc):
+                continue
+            live_by_addr[addr] = term
+
         raw_doc = app_res.get("value")
         doc = dict(raw_doc) if isinstance(raw_doc, dict) else {}
         version = int(app_res.get("version") or 0)
         existing = [dict(s) if isinstance(s, dict) else s for s in (doc.get("spaces") or [])]
-        fallback = materialize_local_fallback_spaces(existing, terminals, tui_res.get("value"))
+        fallback = materialize_local_fallback_spaces(existing, terminals, tui_doc)
         working_spaces = existing + fallback
 
-        labels = [space_display_label(sp) if isinstance(sp, dict) else "" for sp in working_spaces]
+        labels = [
+            space_display_label(sp, live_by_addr) if isinstance(sp, dict) else ""
+            for sp in working_spaces
+        ]
         indexed_sorted = sorted(
             enumerate(working_spaces),
             key=lambda pair: workspace_sort_key(labels[pair[0]], pair[0], descending=descending),
@@ -377,10 +460,12 @@ def sort_workspaces(
             "moves": moves,
             "final_order": [
                 {
-                    "workspace_id": str(sp.get("id") or "") if isinstance(sp, dict) else "",
-                    "label": space_display_label(sp) if isinstance(sp, dict) else "",
+                    "workspace_id": str(working_spaces[orig_idx].get("id") or "")
+                    if isinstance(working_spaces[orig_idx], dict)
+                    else "",
+                    "label": labels[orig_idx],
                 }
-                for sp in sorted_spaces
+                for orig_idx, _ in indexed_sorted
             ],
         }
 
