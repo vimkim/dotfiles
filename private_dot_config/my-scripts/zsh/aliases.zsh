@@ -83,7 +83,7 @@ fi
 
 
 alias pfzf='ps -ef | fzf | awk "{print \$2}"'
-alias pscp='ps -ef | fzf | awk "{print \$2}" | xclip -selection clipboard'
+alias pscp='ps -ef | fzf | awk "{print \$2}" | clip'
 if (( $+commands[procs] )); then
     alias pps='procs'
     alias ppstt='procs --tree --thread'
@@ -91,7 +91,7 @@ if (( $+commands[procs] )); then
         local selection=$(procs --no-header --color=always | fzf --ansi --height 40%)
         local pid=$(echo "$selection" | awk '{print $1}')
         procs $pid
-        echo "$pid" | xclip -selection clipboard # Copy only the PID to the clipboard
+        echo "$pid" | clip # Copy only the PID to the clipboard
     }
 
     alias pscp='pscopy'

@@ -87,13 +87,66 @@ class NuParityTests(unittest.TestCase):
         self.assertTrue(table[1].endswith("t4"))
         self.assertEqual(dashboard.format_table([]), "No open pull requests.")
 
+    def _clip_env(self, **overrides):
+        stripped = {
+            "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY",
+            "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "WSL_DISTRO_NAME",
+        }
+        env = {k: v for k, v in os.environ.items() if k not in stripped}
+        env.update(overrides)
+        return env
+
+    def _run_clip(self, text="hello\n", **env_overrides):
+        return subprocess.run(
+            ["bash", str(SCRIPTS / "bin/executable_clip")],
+            input=text,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=self._clip_env(**env_overrides),
+        )
+
     def test_clip_uses_osc52_over_ssh(self):
-        result = subprocess.run(
-            ["bash", str(SCRIPTS / "bin/executable_clip")], input="hello\n", capture_output=True,
-            text=True, timeout=10, env={**os.environ, "SSH_CONNECTION": "1 2 3 4"})
+        payload = base64.b64encode(b"hello\n").decode()
+        for var in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"):
+            with self.subTest(var=var):
+                result = self._run_clip(**{var: "1 2 3 4" if var != "SSH_TTY" else "/dev/pts/0"})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"\033]52;c;{payload}\a")
+
+    def test_clip_uses_osc52_when_headless_even_if_xclip_exists(self):
+        marker = self.root / "xclip-called"
+        self.fake("xclip", f'touch "{marker}"; echo "xclip should not run" >&2; exit 99\n')
+        result = self._run_clip(PATH=f"{self.bin}:{os.environ['PATH']}")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(marker.exists())
         payload = base64.b64encode(b"hello\n").decode()
         self.assertEqual(result.stdout, f"\033]52;c;{payload}\a")
+
+    def test_clip_uses_osc52_for_forwarded_x11_display(self):
+        marker = self.root / "xclip-called"
+        self.fake("xclip", f'touch "{marker}"; echo "xclip should not run" >&2; exit 99\n')
+        result = self._run_clip(DISPLAY="localhost:10.0", PATH=f"{self.bin}:{os.environ['PATH']}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(marker.exists())
+        payload = base64.b64encode(b"hello\n").decode()
+        self.assertEqual(result.stdout, f"\033]52;c;{payload}\a")
+
+    def test_clip_uses_xclip_on_local_x11_display(self):
+        log = self.root / "xclip.log"
+        self.fake("xclip", f'printf "args:%s\\n" "$*" > "{log}"; cat >> "{log}"\n')
+        result = self._run_clip(text="copied text", DISPLAY=":0", PATH=f"{self.bin}:{os.environ['PATH']}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(log.read_text(), "args:-selection clipboard\ncopied text")
+
+    def test_clip_uses_wl_copy_on_wayland(self):
+        log = self.root / "wl-copy.log"
+        self.fake("wl-copy", f'printf "args:%s\\n" "$*" > "{log}"; cat >> "{log}"\n')
+        result = self._run_clip(text="wayland text", WAYLAND_DISPLAY="wayland-0", PATH=f"{self.bin}:{os.environ['PATH']}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(log.read_text(), "args:\nwayland text")
 
     def test_zellij_new_picks_layout_and_names_a_fresh_session(self):
         home = self.root / "home"

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Copy stdin to the platform clipboard. Shared by Bash, Zsh, and Nushell.
-# Over SSH it uses OSC 52, so the local terminal receives the text.
+# Uses OSC 52 over SSH, forwarded X11, or headless/daemonized terminals.
 set -euo pipefail
 
 die() { printf 'clip: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-if [ -n "${SSH_CONNECTION:-}" ]; then
-    printf '\033]52;c;'
-    base64 | tr -d '\n'
-    printf '\a'
+osc52() {
+    local encoded
+    encoded=$(base64 | tr -d '\n')
+    printf '\033]52;c;%s\a' "$encoded"
+}
+
+if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]; then
+    osc52
 elif [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; then
     have clip.exe || die "'clip.exe' is not installed"
     exec clip.exe
@@ -18,10 +22,14 @@ elif [ "$(uname -s)" = Darwin ]; then
     exec pbcopy
 elif { [ -n "${WAYLAND_DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = wayland ]; } && have wl-copy; then
     exec wl-copy
-elif have xclip; then
-    exec xclip -selection clipboard
-elif have wl-copy; then
-    die "'wl-copy' is installed, but no Wayland session was detected and 'xclip' is not installed"
+elif [ -n "${DISPLAY:-}" ] && [[ "${DISPLAY}" == :* ]]; then
+    if have xclip; then
+        exec xclip -selection clipboard
+    elif have wl-copy; then
+        die "'wl-copy' is installed, but no Wayland session was detected and 'xclip' is not installed"
+    else
+        die "neither 'xclip' nor 'wl-copy' is installed"
+    fi
 else
-    die "neither 'xclip' nor 'wl-copy' is installed"
+    osc52
 fi

@@ -369,7 +369,7 @@ fi
 
 # forgit, installed by sheldon
 # required to copy hash to clipboard using forgit
-export FORGIT_COPY_CMD='xclip -selection clipboard'
+export FORGIT_COPY_CMD='clip'
 # after `forgit` was loaded.
 # must be after plugin manager, such as sheldon
 export PATH="$PATH:$FORGIT_INSTALL_DIR/bin"
