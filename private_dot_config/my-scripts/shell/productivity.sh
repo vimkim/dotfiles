@@ -1,7 +1,7 @@
 # Shared interactive Bash/Zsh helpers, matching the everyday Nushell shortcuts.
 # Clear old aliases before defining helpers (also permits re-sourcing).
 unalias c l ll cl cv mc gr fp cf vc y ch chf chd chp vh bm n nr na nc ports \
-    activate cla cyo cds dv dn dp fca he ji ni xe lf tsn 2>/dev/null || :
+    activate cla cyo cds dv dn dp fca he ji ni xe lf tsn hc-tui 2>/dev/null || :
 
 l() {
     command ls-one-page "$@"
@@ -408,3 +408,12 @@ alias starbucks_archlinux='curl -v http://gstatic.com/generate_204'
 alias ts='tspin'
 alias w='which'
 alias wa='which -a'
+
+# Launch hc-tui with its own config so it does not collide with herdr's config.toml.
+hc-tui() {
+    if [ -n "${HERDR_CONFIG_PATH:-}" ]; then
+        command hc-tui "$@"
+    else
+        HERDR_CONFIG_PATH="$HOME/.config/hc-tui/config.toml" command hc-tui "$@"
+    fi
+}

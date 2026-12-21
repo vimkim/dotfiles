@@ -315,3 +315,13 @@ alias zv = do { SHELL=nu zellij-attach-or-new.sh vtabs }
 alias ze = zellij
 # zs / zn are defined in zellij.nu (fzf layout picker -> new session)
 alias zshrc = nvim ~/.local/share/chezmoi/dot_zshrc
+
+def --wrapped hc-tui [...args] {
+    let existing = ($env.HERDR_CONFIG_PATH? | default "")
+    let cfg = if ($existing | is-empty) {
+        $env.HOME | path join ".config/hc-tui/config.toml"
+    } else {
+        $existing
+    }
+    with-env { HERDR_CONFIG_PATH: $cfg } { ^hc-tui ...$args }
+}

@@ -1,0 +1,62 @@
+#!/bin/sh
+set -eu
+
+target=${1:-${HC_FOCUSED_TERMINAL:-${HC_TERMINAL_ID:-}}}
+if [ -z "$target" ]; then
+    printf 'hc-edit-scrollback: target terminal is not set\n' >&2
+    exit 1
+fi
+
+if [ -z "${HC_SOCKET:-}" ] && [ -n "${HC_TERMINAL_SOCKET:-}" ]; then
+    export HC_SOCKET="$HC_TERMINAL_SOCKET"
+fi
+
+tmpfile=$(mktemp "${TMPDIR:-/tmp}/hc-scrollback.XXXXXX.txt")
+trap 'rm -f "${tmpfile:?}"' EXIT INT TERM
+
+if ! hc read --lines 5000 "$target" > "$tmpfile" 2>/dev/null; then
+    if ! hc read --lines 0 "$target" > "$tmpfile"; then
+        printf 'hc-edit-scrollback: failed to read %s\n' "$target" >&2
+        exit 1
+    fi
+fi
+
+editor_cmd=${VISUAL:-${EDITOR:-}}
+if [ -n "$editor_cmd" ]; then
+    set -f
+    # VISUAL/EDITOR may include arguments (e.g., "nvim -R").
+    # shellcheck disable=SC2086
+    set -- $editor_cmd
+    set +f
+    editor_bin=$1
+    shift
+    if ! command -v "$editor_bin" >/dev/null 2>&1; then
+        editor_cmd=''
+    fi
+fi
+
+if [ -z "$editor_cmd" ]; then
+    for candidate in nvim vim vi less; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            set -- "$candidate"
+            editor_bin=$1
+            shift
+            editor_cmd=$candidate
+            break
+        fi
+    done
+fi
+
+if [ -z "$editor_cmd" ]; then
+    printf 'hc-edit-scrollback: no editor found (tried VISUAL, EDITOR, nvim, vim, vi, less)\n' >&2
+    exit 1
+fi
+
+case ${editor_bin##*/} in
+    nvim|vim|vi)
+        "$editor_bin" "$@" + "$tmpfile"
+        ;;
+    *)
+        "$editor_bin" "$@" "$tmpfile"
+        ;;
+esac
