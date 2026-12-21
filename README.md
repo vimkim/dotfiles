@@ -205,7 +205,8 @@ These everyday shortcuts also exist in Nushell:
 | `ch --forget`, `ch --delete`, `ch --prune` | Forget selected entries, confirm moving selected directories to trash, or prune missing paths. |
 | `chf`, `chd`, `chp`, `vh` | Shortcuts for forget, trash, prune, and viewing history. |
 | `n`, `na` | Pick a Just recipe from `./justfile` or `~/.config/my-scripts/justfile`. |
-| `nr`, `nc` | Pick from `$MY_CUBRID/remote-nu.just` or `$MY_CUBRID/cubrid-justfiles/justfile` (`MY_CUBRID` defaults to `~/my-cubrid`). |
+| `nr` | Pick from `$MY_REMOTES/justfile` (`MY_REMOTES` defaults to `~/gh/my-remotes`). |
+| `nc` | Pick from `$MY_CUBRID/cubrid-justfiles/justfile` (`MY_CUBRID` defaults to `~/my-cubrid`). |
 | `fp [QUERY]` | Print a selected file's path using `file-picker.sh`. |
 | `cf [QUERY]` | Enter the directory containing a selected file. |
 | `vc [QUERY]` | Edit a selected file from the current directory. |

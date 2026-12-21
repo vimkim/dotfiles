@@ -1,6 +1,6 @@
 # Shared interactive Bash/Zsh helpers, matching the everyday Nushell shortcuts.
 # Clear old aliases before defining helpers (also permits re-sourcing).
-unalias c l ll cl cv mc gr fp cf vc y ch chf chd chp vh bm n nr na nc ports \
+unalias c l ll cl cv mc gr fp cf vc y ch chf chd chp vh bm n nr nre na nc ports \
     activate cla cyo cds dv dn dp fca he ji ni xe lf tsn hc-tui 2>/dev/null || :
 
 l() {
@@ -185,7 +185,15 @@ _productivity_pick_recipe() {
 
 n() { _productivity_pick_recipe ./justfile; }
 na() { _productivity_pick_recipe "$HOME/.config/my-scripts/justfile"; }
-nr() { _productivity_pick_recipe "${MY_CUBRID:-$HOME/my-cubrid}/remote-nu.just"; }
+nr() {
+    local justfile="${MY_REMOTES:-$HOME/gh/my-remotes}/justfile"
+    if [ "$#" -gt 0 ]; then
+        command just -f "$justfile" -d . "$@"
+    else
+        _productivity_pick_recipe "$justfile"
+    fi
+}
+nre() { "${EDITOR:-nvim}" "${MY_REMOTES:-$HOME/gh/my-remotes}/justfile"; }
 nc() { _productivity_pick_recipe "${MY_CUBRID:-$HOME/my-cubrid}/cubrid-justfiles/justfile"; }
 
 mc() {

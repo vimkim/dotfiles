@@ -824,8 +824,8 @@ just_print() {
   fi
 }
 alias j='just_print'
-alias jr='print -z "$(just.sh -j $MY_CUBRID/remote/justfile -d .)"'
-alias jre='v $MY_CUBRID/remote/justfile'
+alias jr='print -z "$(just.sh -j "${MY_REMOTES:-$HOME/gh/my-remotes}/justfile" -d .)"'
+alias jre='v "${MY_REMOTES:-$HOME/gh/my-remotes}/justfile"'
 alias nre='jre'
 
 ####################

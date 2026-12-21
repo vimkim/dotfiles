@@ -9,9 +9,9 @@ Usage: $(basename "$0") [-h] [-j JUSTFILE] [-d JUST_DIR]
 Options:
   -h              Show this help message and exit.
   -j JUSTFILE     Path to the justfile.
-                  Default: "\${MY_CUBRID:-/path/to/default/dir}/remote/justfile"
+                  Default: "\${MY_REMOTES:-\$HOME/gh/my-remotes}/justfile"
   -d JUST_DIR     Path to the directory containing the justfile.
-                  Default: "\${MY_CUBRID:-/path/to/default/dir}/remote"
+                  Default: "\${MY_REMOTES:-\$HOME/gh/my-remotes}"
 EOF
 }
 

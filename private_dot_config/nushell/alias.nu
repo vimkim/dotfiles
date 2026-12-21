@@ -116,6 +116,25 @@ def --env na [] {
 alias nae = nvim ~/.config/my-scripts/justfile
 alias nae = do { nvim $"($env.HOME)/.local/share/chezmoi/private_dot_config/my-scripts/justfile" }
 
+def _my_remotes_justfile [] {
+    let root = ($env.MY_REMOTES? | default ($nu.home-dir | path join "gh" "my-remotes"))
+    $root | path join "justfile"
+}
+def --env --wrapped nr [...args: string] {
+    let justfile = (_my_remotes_justfile)
+    if ($args | is-not-empty) {
+        just -f $justfile -d . ...$args
+        return
+    }
+    let recipe = (just-pick-and-print.nu -f $justfile -d . | str trim)
+    if ($recipe | is-not-empty) {
+        commandline edit $"just -f ($justfile | to json --raw) -d . ($recipe)"
+    }
+}
+def nre [] {
+    ^($env.EDITOR? | default "nvim") (_my_remotes_justfile)
+}
+
 alias x = commandline edit (~/.config/my-scripts/bin/autorun.sh | str trim)
 # alias xe = nvim ~/.config/my-scripts/bin/autorun.sh
 def xe [] {
