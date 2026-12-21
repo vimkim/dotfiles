@@ -199,14 +199,13 @@ These everyday shortcuts also exist in Nushell:
 | `ll` | Detailed eza rows with owners and permissions. |
 | `h`, `up`, `back` | Go to the parent or previous directory and list it. |
 | `mc DIR` | Create a directory, including parents, and enter it. |
-| `gr`, `gcd`, `pr`, `pcd` | Go to the Git repository root and list it. |
+| `gr`, `gcd`, `pcd` | Go to the Git repository root and list it. |
 | `cz` | Open zoxide's interactive directory picker (`zi`). |
 | `ch` | Pick a previously visited directory from the shared directory history. |
 | `ch --forget`, `ch --delete`, `ch --prune` | Forget selected entries, confirm moving selected directories to trash, or prune missing paths. |
 | `chf`, `chd`, `chp`, `vh` | Shortcuts for forget, trash, prune, and viewing history. |
 | `n`, `na` | Pick a Just recipe from `./justfile` or `~/.config/my-scripts/justfile`. |
 | `nr` | Pick from `$MY_REMOTES/justfile` (`MY_REMOTES` defaults to `~/gh/my-remotes`). |
-| `nc` | Pick from `$MY_CUBRID/cubrid-justfiles/justfile` (`MY_CUBRID` defaults to `~/my-cubrid`). |
 | `fp [QUERY]` | Print a selected file's path using `file-picker.sh`. |
 | `cf [QUERY]` | Enter the directory containing a selected file. |
 | `vc [QUERY]` | Edit a selected file from the current directory. |
@@ -232,7 +231,7 @@ instead of the 15-byte name reported by `ss`. It displays only the first
 command-line field, including titles set by applications, without command
 arguments. Unreadable or empty titles fall back to the name from `ss`.
 
-`cd` retains its existing change-and-list behavior; bare `cd` goes home.
+`cd` stays the shell builtin; use `c` or `cl` for change-and-list navigation.
 In Nushell, Bash, and Zsh, `c` and `l` share the `ls-one-page` helper.
 It uses eza when available and sorts files and directories together before
 limiting output. The newest entries fill multiple columns when they fit,

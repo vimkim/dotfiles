@@ -14,3 +14,6 @@
 
 # Retired WSL SSL FortiVPN launcher (replaced by Windows IPsec fcvpn wrapper).
 .local/bin/my-wsl-fortivpn-launcher.sh
+
+# Retired Fish shell config (unused).
+.config/fish/config.fish
