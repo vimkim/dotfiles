@@ -17,8 +17,8 @@
 
 ## Herdr
 
-- When `HERDR_ENV=1`, the 4-tier Herdr hierarchy overrides the `herdr` skill's "user must mention Herdr" and "sibling pane only" defaults: Commander (`hcmd` async across Spaces) > Space Lead (`tabs[0]`, `hcmd tab`) > Tab Lead (`tabs[1..]`, `panes[0]`, `hcmd pane`, no new tabs) > Pane Worker (execute only, no tabs or splits); the only default cap is 50 live AI agents per Herdr session.
-- Before delegating, spawning workers, reporting Herdr locations, or launching agents in Herdr, read `~/.agents/references/herdr-delegation.md` (and `hcmd-init`, `hcmd-check`, or `hcmd-auto` for Commander sessions).
+- When `HC_TERMINAL_ID` or `HERDR_ENV=1` is active, coordinate persistent `herdr-core` (`hc`) terminals asynchronously via `hc-commander` (`hcc` CLI, `hcc-commander` / `hcc-check` / `hcc-auto` skills) using flat/parented terminals grouped by `hcc.group`, `hcc.role`, and `cubrid.*` labels; the only default cap is 50 live AI agents per `hc` session.
+- Before delegating, spawning workers, reporting terminal locations, or launching agents in `hc` / Herdr, read `~/.agents/references/herdr-delegation.md`.
 
 ## Git workflow
 

@@ -4,20 +4,8 @@
 import json
 import sys
 
-SHARED_HOOKS = {
-    "herdr-commander": {
-        "SessionStart": [
-            {
-                "command": (
-                    'sh -c \'[ "${HERDR_ENV:-}" = "1" ] && command -v hcmd >/dev/null 2>&1 '
-                    '&& exec hcmd hook session-start --format agy; printf "{}\\n"\''
-                ),
-                "timeout": 5,
-                "type": "command",
-            }
-        ]
-    }
-}
+SHARED_HOOKS: dict[str, object] = {}
+DEPRECATED_HOOK_KEYS = ("herdr-commander",)
 
 
 def strict_equal(actual: object, expected: object) -> bool:
@@ -52,11 +40,17 @@ def main() -> int:
         print("modify_hooks.json: expected JSON object at top level", file=sys.stderr)
         return 1
 
-    # Preserve exact formatting and tool-local keys (e.g., herdr) when shared entries already match.
-    if all(k in existing and strict_equal(existing[k], v) for k, v in SHARED_HOOKS.items()):
+    # Preserve exact formatting and tool-local keys (e.g., herdr) when shared entries already match
+    # and no deprecated keys remain.
+    has_deprecated = any(k in existing for k in DEPRECATED_HOOK_KEYS)
+    if not has_deprecated and all(
+        k in existing and strict_equal(existing[k], v) for k, v in SHARED_HOOKS.items()
+    ):
         sys.stdout.write(raw)
         return 0
 
+    for key in DEPRECATED_HOOK_KEYS:
+        existing.pop(key, None)
     existing.update(SHARED_HOOKS)
     sys.stdout.write(json.dumps(existing, indent=2, ensure_ascii=False) + "\n")
     return 0

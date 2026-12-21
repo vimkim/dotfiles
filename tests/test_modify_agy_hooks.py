@@ -29,21 +29,15 @@ class AgyModifyHooksTest(unittest.TestCase):
         self.assertTrue(os.access(AGY_HOOKS_MODIFY, os.X_OK))
         self.assertFalse(AGY_HOOKS_MODIFY.name.endswith(".tmpl"))
 
-    def test_fresh_install_outputs_shared_hooks_only(self) -> None:
+    def test_fresh_install_outputs_empty_shared_hooks(self) -> None:
         res = run_script("")
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
-        self.assertEqual(list(data.keys()), ["herdr-commander"])
-        session_start = data["herdr-commander"]["SessionStart"]
-        self.assertEqual(len(session_start), 1)
-        self.assertIn("hcmd hook session-start --format agy", session_start[0]["command"])
-        self.assertEqual(session_start[0]["timeout"], 5)
-        self.assertEqual(session_start[0]["type"], "command")
-        self.assertEqual(list(session_start[0].keys()), ["command", "timeout", "type"])
+        self.assertEqual(data, {})
+        self.assertNotIn("herdr-commander", data)
         self.assertNotIn("herdr", data)
-        self.assertNotIn("/home/vimkim", res.stdout)
 
-    def test_matching_shared_hooks_preserve_input_verbatim(self) -> None:
+    def test_clean_local_hooks_preserve_input_verbatim(self) -> None:
         existing = (
             "{\n"
             '  "herdr": {\n'
@@ -54,15 +48,6 @@ class AgyModifyHooksTest(unittest.TestCase):
             '        "type": "command"\n'
             "      }\n"
             "    ]\n"
-            "  },\n"
-            '  "herdr-commander": {\n'
-            '    "SessionStart": [\n'
-            "      {\n"
-            '        "command": "sh -c \'[ \\"${HERDR_ENV:-}\\" = \\"1\\" ] && command -v hcmd >/dev/null 2>&1 && exec hcmd hook session-start --format agy; printf \\"{}\\\\n\\"\'",\n'
-            '        "timeout": 5,\n'
-            '        "type": "command"\n'
-            "      }\n"
-            "    ]\n"
             "  }\n"
             "}\n"
         )
@@ -70,7 +55,7 @@ class AgyModifyHooksTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(res.stdout, existing)
 
-    def test_stale_or_missing_shared_hook_merges_and_keeps_local_keys(self) -> None:
+    def test_deprecated_herdr_commander_hook_removed_while_keeping_local_keys(self) -> None:
         existing = json.dumps(
             {
                 "herdr": {
@@ -101,8 +86,7 @@ class AgyModifyHooksTest(unittest.TestCase):
                 ]
             },
         )
-        self.assertEqual(merged["herdr-commander"]["SessionStart"][0]["timeout"], 5)
-        self.assertIn("hcmd hook session-start --format agy", merged["herdr-commander"]["SessionStart"][0]["command"])
+        self.assertNotIn("herdr-commander", merged)
 
     def test_invalid_or_non_object_json_fails(self) -> None:
         for bad in ("{broken json", "[]", '"scalar"'):
@@ -151,13 +135,13 @@ class ChezmoiModifyAgyHooksIntegrationTest(unittest.TestCase):
             check=False,
         )
 
-    def test_apply_local_herdr_key_stays_clean_and_shared_updates_merge(self) -> None:
+    def test_apply_local_herdr_key_stays_clean_and_deprecated_key_removed(self) -> None:
         apply_res = self.run_chezmoi("apply", "--no-tty")
         self.assertEqual(apply_res.returncode, 0, apply_res.stderr)
         self.assertEqual(self.run_chezmoi("status").stdout, "")
         self.assertEqual(self.run_chezmoi("diff").stdout, "")
 
-        # Simulate herdr writing its own hook namespace on disk.
+        # Simulate herdr writing its own hook namespace and a stale herdr-commander entry.
         hooks_data = json.loads(self.hooks_target.read_text(encoding="utf-8"))
         hooks_data["herdr"] = {
             "PreInvocation": [
@@ -168,27 +152,19 @@ class ChezmoiModifyAgyHooksIntegrationTest(unittest.TestCase):
                 }
             ]
         }
+        hooks_data["herdr-commander"] = {"SessionStart": [{"command": "old", "timeout": 5, "type": "command"}]}
         self.hooks_target.write_text(json.dumps(hooks_data, indent=2) + "\n", encoding="utf-8")
-
-        self.assertEqual(self.run_chezmoi("status").stdout, "")
-        self.assertEqual(self.run_chezmoi("diff").stdout, "")
-
-        # Update timeout in the modify_ script; local herdr namespace must survive diff & apply.
-        self.hooks_src.write_text(
-            self.hooks_src.read_text(encoding="utf-8").replace('"timeout": 5', '"timeout": 8'),
-            encoding="utf-8",
-        )
 
         diff_res = self.run_chezmoi("diff")
         self.assertEqual(diff_res.returncode, 0, diff_res.stderr)
-        self.assertIn('"timeout": 8', diff_res.stdout)
+        self.assertIn("herdr-commander", diff_res.stdout)
         self.assertNotIn('"PreInvocation"', diff_res.stdout)
 
         reapply = self.run_chezmoi("apply", "--no-tty")
         self.assertEqual(reapply.returncode, 0, reapply.stderr)
 
         new_hooks = json.loads(self.hooks_target.read_text(encoding="utf-8"))
-        self.assertEqual(new_hooks["herdr-commander"]["SessionStart"][0]["timeout"], 8)
+        self.assertNotIn("herdr-commander", new_hooks)
         self.assertEqual(new_hooks["herdr"], hooks_data["herdr"])
         self.assertEqual(self.run_chezmoi("status").stdout, "")
         self.assertEqual(self.run_chezmoi("diff").stdout, "")

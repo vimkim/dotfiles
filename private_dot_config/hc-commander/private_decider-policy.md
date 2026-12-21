@@ -1,9 +1,9 @@
-# User Standing Decider Policy (herdr-commander auto decide)
+# User Standing Decider Policy (hc-commander)
 
-This file captures domain-specific standing policies loaded by `hcmd-auto` via
-`~/.config/herdr-commander/decider-policy.md` (or `HCMD_DECIDER_POLICY_FILE`).
-Hard Stop 1 (never merge PRs) and Hard Stop 2 (never close unverified workspaces)
-still override everything here.
+This file captures domain-specific standing policies loaded by `hc-commander-cubrid`
+(`CubridPolicyGuard`) via `~/.config/hc-commander/decider-policy.md` (or
+`HCC_CUBRID_POLICY_FILE`). Core hard-stop rules and `CubridPolicyGuard` deterministic
+checks still override everything here.
 
 ## CUBRID Branch Sync & PR Flow
 

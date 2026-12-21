@@ -44,10 +44,14 @@
       "Bash(md5sum *)",
       "Bash(sha256sum *)",
       "Bash(pkg-config *)",
-      "Bash(hcmd tab:*)",
-      "Bash(hcmd pane:*)",
-      "Bash(hss tab:*)",
-      "Bash(hss pane:*)"
+      "Bash(hcc status*)",
+      "Bash(hcc find*)",
+      "Bash(hcc read*)",
+      "Bash(hcc check*)",
+      "Bash(hcc digest*)",
+      "Bash(hcc auto status*)",
+      "Bash(hcc decision list*)",
+      "Bash(hcc plugin doctor*)"
     ],
     "defaultMode": "auto",
     "additionalDirectories": [
@@ -106,16 +110,6 @@
             "type": "command",
             "command": "work-tracker hook session-start",
             "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "^(startup|resume|clear|compact|fork)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh -c '[ \"${HERDR_ENV:-}\" = \"1\" ] && command -v hcmd >/dev/null 2>&1 && exec hcmd hook session-start --format claude; printf \"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"SessionStart\\\",\\\"additionalContext\\\":\\\"\\\"}}\\n\"'",
-            "timeout": 5
           }
         ]
       }
