@@ -41,3 +41,56 @@ checks still override everything here.
   `resolve-greptile-comments`, or `cubrid-pr-flow minor-resolved` during Option A) so Greptile
   re-reviews and resolves its own threads, and leave any remaining unresolved threads for the
   user personally.
+
+## Stage 1 (PLAN_READY) -> Stage 2 Implementation
+
+- Treat approving Stage 2 implementation (`confirmed-issue-flow implement <TICKET>` or
+  explicit approval to start implementation) from `PLAN_READY` as a standing ALWAYS-ACCEPT
+  (`action: "send"`) operation for low- or standard-risk plans.
+- EXCEPTION — MUST still `escalate` to a human ONLY when the worker explicitly flags a major
+  design trade-off or ambiguity requiring judgment: e.g., A/B architectural alternatives,
+  data-loss or unverified recovery risk, HA state-transition contract changes, overlapping
+  scope with another ticket/PR, or unclear specification.
+
+## Draft PR Publication & Branch Push
+
+- Treat pushing a personal ticket branch to the `vk` fork (using `--force-with-lease` if
+  rebased, never bare `--force`), creating a `--draft --assignee vimkim` PR on `CUBRID/*`,
+  and updating a PR description as standing ALWAYS-ACCEPT (`action: "send"`) operations once
+  material checks (`check-pr-material.sh`, `check-shared-links.py`) and `my-cubrid-docs`
+  Tier 1 integration pass.
+- EXCEPTION — still `escalate` closing or discarding an existing PR without merging, or any
+  final PR merge (`escalate_merge`).
+
+## JIRA Publication, Creation & Forward Transitions
+
+- Treat `cubrid-jira update --yes` (description updates), `cubrid-jira comment --yes`,
+  `cubrid-jira create --yes` (new follow-up or split issues), and forward-only JIRA status
+  transitions (`Confirmed -> Analysis -> Develop -> Handover` via `cubrid-jira transition ... --yes`)
+  as standing ALWAYS-ACCEPT (`action: "send"`) operations when all required invariants hold:
+  `validate-issue-draft.py`, `cubrid-jira-dup` duplicate check, `check-shared-links.py`,
+  `my-cubrid-jira` Tier 1 commit/push, required fields (`Affects Version/s`, `QA Scenario`,
+  `Affects Later Versions` where applicable), AI authorship disclosure (`[AI 작성]`/`(AI 작성)`),
+  and `Planned Version(s)` (`customfield_210441`) left untouched.
+- NEVER move JIRA status backward, NEVER auto-triage `Open` issues, and NEVER set, modify,
+  or clear `Planned Version(s)`.
+
+## Ready Transition & Default Reviewer Requests
+
+- Treat marking eligible PRs ready for review (`gh pr ready`) and requesting default reviewer
+  `hornetmj` (on Open engine PRs after the `cubrid-pr-flow` gate, on changed `tc/pr-<N>` PRs
+  including to unblock `tc_review_required`, and on standalone TC PRs after `merge-guard`
+  reports `OK to merge.`) as standing ALWAYS-ACCEPT (`action: "send"`) operations.
+- Strictly preserve the hard-stop: NEVER re-request any reviewer whose latest non-`COMMENTED`
+  (and non-`PENDING`) review is already `APPROVED`.
+
+## CI Triggers (/run)
+
+- Treat legitimate `/run all`, `/run <suite>`, and `/run rerun <run-id>` triggers as standing
+  ALWAYS-ACCEPT (`action: "send"`) operations — including new PR heads, `stale base` refreshes
+  with zero conflicts, TC fixes under `cases/`/`answers/`, and wholly dead or missing shard
+  recovery (`found=no` or unexecuted shard) — once `cubrid-pr-tc-base-check`,
+  `cubrid-tc-rules-check`, and no-active-run checks pass.
+- EXCEPTION — keep escalating pointless same-head flaky `/run rerun` requests when
+  `cubrid-tc-health` reports `likely_new == 0` (`auto_rerun_max_per_head = 0`); direct those
+  to `/cubrid-pr-merge` force-merge once reviews pass instead.
