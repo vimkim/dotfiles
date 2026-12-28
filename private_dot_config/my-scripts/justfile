@@ -72,13 +72,13 @@ copyparty-index:
     pm2 save
 
 netscanner:
-    sudo $"(which netscanner | get path | first)"
+    mysudo netscanner
 
 htop:
-    sudo $"(which htop | get path | first)"
+    mysudo htop
 
 btop:
-    sudo $"(which btop | get path | first)"
+    mysudo btop
 
 fd-opened:
     ~/.config/my-scripts/bin/fd-opened-per-process.sh

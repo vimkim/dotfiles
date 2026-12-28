@@ -213,6 +213,7 @@ These everyday shortcuts also exist in Nushell:
 | `fzfm`, `fda`, `rgall` | Fuzzy finder, fd including hidden/ignored files, and ripgrep including hidden/ignored files. |
 | `conf`, `confd`, `mycub`, `nvimh` | Jump to configuration, CUBRID, or Neovim directories. |
 | `lz`, `lj`, `lzd`, `v`, `py`, `sctl` | Lazygit, lazyjj, lazydocker, Neovim, Python 3, and systemctl. |
+| `mysudo` | Run a command with sudo while resolving it from and preserving the caller's `PATH`. |
 | `lzds` | `sudo-path lazydocker`: run lazydocker with sudo. |
 | `lzp` | `lazydocker-with-podman`: use the system Podman socket without sudo. |
 | `lzps` | `sudo-path lazydocker-with-podman`: use the system Podman socket with sudo. |
@@ -251,11 +252,13 @@ dependencies (Python 3, fzf, and, for files, fd/eza). Cancelling a picker leaves
 the current directory unchanged. Other shortcuts require their named tools;
 they do not install them during shell startup.
 
-`sudo-path COMMAND [ARG ...]` resolves an external executable from the caller's
-`PATH`, then passes its absolute path and the caller's `PATH` to sudo. Preserving
-`PATH` lets wrapper scripts find their child commands after sudo starts them.
-It also accepts explicit executable paths and forwards all arguments and the exit
-status. It requires only `sh` and sudo, with no Nix or Homebrew dependency.
+`mysudo` (symlink to `sudo-path`) resolves an external executable from the
+caller's `PATH`, then passes its absolute path and the caller's `PATH` to sudo.
+Leading `sudo` options (such as `-E` or `-u`) and `VAR=VAL` environment
+assignments are forwarded to sudo before `--`, while preserving `PATH` lets
+wrapper scripts find their child commands after sudo starts them. It also
+accepts explicit executable paths and forwards all command arguments and the
+exit status. It requires only `sh` and sudo, with no Nix or Homebrew dependency.
 
 `lazydocker-with-podman` sets `DOCKER_HOST=unix:///run/podman/podman.sock` and
 executes lazydocker. It does not request sudo itself. The `lzd`, `lzds`, `lzp`,

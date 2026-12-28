@@ -422,3 +422,15 @@ hc-tui() {
         HERDR_CONFIG_PATH="$HOME/.config/hc-tui/config.toml" command hc-tui "$@"
     fi
 }
+
+if [ -n "${ZSH_VERSION-}" ]; then
+    if command -v compdef >/dev/null 2>&1; then
+        compdef _sudo sudo-path mysudo
+    fi
+elif [ -n "${BASH_VERSION-}" ]; then
+    if declare -F _command >/dev/null 2>&1; then
+        complete -F _command sudo-path mysudo
+    else
+        complete -c sudo-path mysudo
+    fi
+fi

@@ -42,6 +42,7 @@ class ContainerShortcutsRealSudoTests(unittest.TestCase):
             target = self.bin / name
             shutil.copyfile(SCRIPTS / "bin" / ("executable_" + name), target)
             target.chmod(0o755)
+        (self.bin / "mysudo").symlink_to("sudo-path")
         self.calls = self.root / "sudo-called"
         sudo = self.bin / "sudo"
         # Preserve real sudo's parser, but always request the invoking user.
@@ -50,7 +51,22 @@ class ContainerShortcutsRealSudoTests(unittest.TestCase):
             "import os, sys\n"
             "from pathlib import Path\n"
             "Path(os.environ['SUDO_PATH_CALLS']).touch()\n"
-            f"os.execv({self.sudo!r}, [{self.sudo!r}, '-n', '-u', {self.user!r}, *sys.argv[1:]])\n"
+            "args = sys.argv[1:]\n"
+            f"user = {self.user!r}\n"
+            "if args in (['-V'], ['--version']):\n"
+            f"    os.execv({self.sudo!r}, [{self.sudo!r}, *args])\n"
+            "prefix_args = []\n"
+            "for a in args:\n"
+            "    if a == '--':\n"
+            "        break\n"
+            "    prefix_args.append(a)\n"
+            "has_self_user = (\n"
+            "    f'-u{user}' in prefix_args\n"
+            "    or f'--user={user}' in prefix_args\n"
+            "    or any(prefix_args[i] in ('-u', '--user') and i + 1 < len(prefix_args) and prefix_args[i + 1] == user for i in range(len(prefix_args)))\n"
+            ")\n"
+            "forced = ['-n'] if has_self_user else ['-n', '-u', user]\n"
+            f"os.execv({self.sudo!r}, [{self.sudo!r}, *forced, *args])\n"
         )
         sudo.chmod(0o755)
         self.lazydocker = self.bin / "lazydocker"
@@ -59,7 +75,7 @@ class ContainerShortcutsRealSudoTests(unittest.TestCase):
             "import json, os, sys\n"
             "print(json.dumps({'args': sys.argv[1:], "
             "'host': os.environ.get('DOCKER_HOST'), 'uid': os.geteuid(), "
-            "'path': os.environ.get('PATH')}))\n"
+            "'path': os.environ.get('PATH'), 'foo': os.environ.get('FOO')}))\n"
             "sys.exit(23 if sys.argv[1:] == ['--test-exit-23'] else 0)\n"
         )
         self.lazydocker.chmod(0o755)
@@ -75,11 +91,12 @@ class ContainerShortcutsRealSudoTests(unittest.TestCase):
             capture_output=True, text=True, timeout=10,
         )
 
-    def assert_result(self, result, args, host=SOCKET, path=None):
+    def assert_result(self, result, args, host=SOCKET, path=None, foo=None):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {
             "args": args, "host": host, "uid": os.getuid(),
             "path": str(self.bin) if path is None else path,
+            "foo": foo,
         })
 
     def test_socket_and_arguments_through_real_sudo(self):
@@ -128,6 +145,73 @@ class ContainerShortcutsRealSudoTests(unittest.TestCase):
                 result = self.run_command("sudo-path", command)
                 self.assertEqual(result.returncode, 127, result.stderr)
                 self.assertIn("executable not found", result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_mysudo_symlink_and_tricky_arguments(self):
+        args = ["--help", "space argument", "", "한글", "$(touch never)"]
+        result = self.run_command("mysudo", "lazydocker-with-podman", *args)
+        self.assert_result(result, args)
+        self.assertTrue(self.calls.exists())
+
+    def test_mysudo_forwards_sudo_options_and_end_of_options(self):
+        for sudo_args in (
+            ["-E"],
+            ["-n"],
+            ["-nE"],
+            ["-p", "pw prompt: "],
+            ["--prompt", "pw prompt: "],
+            ["-u", self.user],
+            [f"-u{self.user}"],
+            ["--user", self.user],
+            [f"--user={self.user}"],
+            ["--"],
+            ["-n", "-u", self.user, "--"],
+        ):
+            with self.subTest(sudo_args=sudo_args):
+                self.calls.unlink(missing_ok=True)
+                result = self.run_command(
+                    "mysudo", *sudo_args, "lazydocker", "-u", "not-a-user", "--help"
+                )
+                self.assert_result(result, ["-u", "not-a-user", "--help"], host=None)
+                self.assertTrue(self.calls.exists())
+
+    def test_mysudo_env_assignments_and_explicit_path_override(self):
+        result = self.run_command("mysudo", "-E", "FOO=bar baz", "lazydocker", "--flag")
+        self.assert_result(result, ["--flag"], host=None, foo="bar baz")
+        self.assertTrue(self.calls.exists())
+
+        alt_bin = self.root / "alt bin"
+        alt_bin.mkdir()
+        alt_cmd = alt_bin / "altcmd"
+        shutil.copyfile(self.lazydocker, alt_cmd)
+        alt_cmd.chmod(0o755)
+        result = self.run_command(
+            "mysudo", f"PATH={alt_bin}", "FOO=override", "altcmd", "arg1"
+        )
+        self.assert_result(result, ["arg1"], host=None, path=str(alt_bin), foo="override")
+
+    def test_mysudo_standalone_sudo_flags_and_errors(self):
+        help_res = self.run_command("mysudo", "--help")
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("Usage: mysudo", help_res.stdout)
+        self.assertFalse(self.calls.exists())
+
+        ver_res = self.run_command("mysudo", "-V")
+        self.assertEqual(ver_res.returncode, 0, ver_res.stderr)
+        self.assertIn("Sudo version", ver_res.stdout)
+        self.assertTrue(self.calls.exists())
+
+        self.calls.unlink(missing_ok=True)
+        for bad_args, expected_code, needle in (
+            (["-E"], 2, "Usage: mysudo"),
+            (["-u"], 2, "option requires an argument: -u"),
+            (["--user"], 2, "option requires an argument: --user"),
+            (["missing-cmd"], 127, "mysudo: executable not found: missing-cmd"),
+        ):
+            with self.subTest(bad_args=bad_args):
+                res = self.run_command("mysudo", *bad_args)
+                self.assertEqual(res.returncode, expected_code, res.stderr)
+                self.assertIn(needle, res.stderr)
         self.assertFalse(self.calls.exists())
 
     def test_aliases_in_bash_zsh_and_nushell(self):
