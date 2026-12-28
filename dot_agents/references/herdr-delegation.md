@@ -6,7 +6,7 @@ When `HC_TERMINAL_ID` or `HERDR_ENV=1` is set, coordinate persistent `herdr-core
 
 - **Terminal grouping & roles**: Identify work units with `hcc.group` (e.g., `CBRD-NNNNN-pr-N`), `hcc.role` (`lead` / `worker` / `review`), and `cubrid.*` labels (`cubrid.ticket`, `cubrid.pr`, `cubrid.kind`, `cubrid.worktree`).
 - **Async by default**: Launch and instruct terminals with `hcc spawn --group <group> --cwd <dir> --launcher <name> --on-existing fail|reuse --json` and `hcc send <target> --text -`, then return control immediately. Collect state and outputs via `hcc status`, `hcc find`, `hcc read`, `hcc digest`, and `hcc check`. Use `hcc wait` only when explicitly needed.
-- **Session agent cap**: Keep at most **50 live AI agents** across the `hc` session (`[core].max_session_agents = 50`). Close finished terminals with `hcc close <target>` (never bypass `CLOSE_GATE_HOLD` or `POLICY_BLOCKED`).
+- **Session agent cap**: Keep at most **100 live AI agents** across the `hc` session (`[core].max_session_agents = 100`). Close finished terminals with `hcc close <target>` (never bypass `CLOSE_GATE_HOLD` or `POLICY_BLOCKED`).
 - **Launcher policy**: Default CUBRID worker launcher is `ai-agent` (never fall back to `codex` on `NO_ELIGIBLE_BACKEND`; pause and report instead). Use `--via-daemon` when sending from automation or subagents to preserve actor provenance.
 - **Keep lead context lean**: Delegate exploratory, noisy (builds/tests/logs), or multi-step work to child `hcc` terminals (`--parent <self>`) or in-process subagents so the lead keeps its context focused on synthesis and decisions.
 
