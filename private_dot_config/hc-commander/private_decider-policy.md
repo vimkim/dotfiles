@@ -15,8 +15,17 @@ checks still override everything here.
 - Always use `--force-with-lease` (never bare `--force`) when confirming force-push
   after a rebase.
 - Final PR merges (`/cubrid-pr-merge`, `cubrid pr merge`, `gh pr merge` into `develop` or
-  `release/*`) MUST ALWAYS use action `"escalate_merge"` unless the worker message is only
-  a future-conditional note paired with a separate non-merge question.
+  `release/*`) MUST ALWAYS use `action: "escalate"` (with `category: "merge_approval"`) unless
+  the worker message is only a future-conditional note paired with a separate non-merge
+  question.
+  - When escalating a merge decision, set `reply_prompt` to the exact single-line
+    `"/cubrid-pr-merge <PR>"` ONLY on non-review implementation terminals for `vimkim`-owned
+    PRs (and `""` on review terminals).
+  - Explicit two-step confirmed browser invocations of `/cubrid-pr-merge <PR>` from
+    authenticated `hcc-web` (`tailscale`/`cookie`, non-review implementation terminals) are
+    authorized via `cubrid:merge_operator_direct`; `auto_send`, `--via-daemon`, raw
+    `gh pr merge` / `execute` / `force-merge-request`, and `tc/pr-*` manual merge/close remain
+    blocked.
 - NEVER approve or instruct manually merging or closing `tc/pr-<N>` PRs in
   `CUBRID/cubrid-testcases` or `CUBRID/cubrid-testcases-private-ex` (`CUBRIDQA-1742`): they are
   bot-managed by `tc-pin.yml` / `tc-branch-finalize.yml` after the engine PR merges and blocked
@@ -73,7 +82,14 @@ checks still override everything here.
   `Affects Later Versions` where applicable), AI authorship disclosure (`[AI 작성]`/`(AI 작성)`),
   and `Planned Version(s)` (`customfield_210441`) left untouched.
 - NEVER move JIRA status backward, NEVER auto-triage `Open` issues, and NEVER set, modify,
-  or clear `Planned Version(s)`.
+  or clear `Planned Version(s)` during issue creation, triage, or unmerged work.
+- Narrow post-merge exception (`huckleberry` -> `guava` on `develop`): when an issue with
+  `huckleberry` in `Planned Version(s)`, `Affects Version/s`, or `Fix Version/s` merges into
+  `develop` (`guava`), update all three fields (`Fix Version/s`, `Affects Version/s` preserving
+  earlier `10.2..11.4` if present or `["guava"]` if empty, and `Planned Version(s)`) to `guava`
+  via `pr-final-merge-handoff cleanup --jira-resolve-fixed` /
+  `cubrid-jira update --allow-planned-version`. Keep non-`huckleberry` issues and unfinished
+  EPICs (e.g., `CBRD-28508`) untouched.
 
 ## Ready Transition & Default Reviewer Requests
 
