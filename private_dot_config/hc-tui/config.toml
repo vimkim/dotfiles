@@ -1,7 +1,8 @@
 # Separate configuration for hc-tui (herdr-core TUI), aligned with herdr/config.toml.
 # New panes inherit herdr-core's own shell config (~/.config/herdr-core/config.toml).
-# alt+t / alt+c run hc-next-to-current, and prefix+s runs hc-sort-workspaces
-# (native settings moved to prefix+shift+s).
+# alt+t / alt+c run hc-next-to-current, alt+comma/alt+shift+p/alt+shift+up and
+# alt+./alt+shift+n/alt+shift+down run hc-move-workspace, and prefix+s runs
+# hc-sort-workspaces (native settings moved to prefix+shift+s).
 
 onboarding = false
 
@@ -99,6 +100,20 @@ type = "shell"
 machine = "local"
 command = '"$HOME/.local/bin/hc-sort-workspaces" --quiet'
 description = "sort workspaces (commander top, others by name, CBRD bottom)"
+
+[[keys.command]]
+key = ["alt+comma", "alt+shift+p", "alt+shift+up"]
+type = "shell"
+machine = "local"
+command = '"$HOME/.local/bin/hc-move-workspace" up --terminal "$HC_FOCUSED_TERMINAL" --quiet'
+description = "move workspace up"
+
+[[keys.command]]
+key = ["alt+.", "alt+shift+n", "alt+shift+down"]
+type = "shell"
+machine = "local"
+command = '"$HOME/.local/bin/hc-move-workspace" down --terminal "$HC_FOCUSED_TERMINAL" --quiet'
+description = "move workspace down"
 
 [ui]
 confirm_close = true

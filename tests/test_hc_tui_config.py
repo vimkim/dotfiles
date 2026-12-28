@@ -67,10 +67,13 @@ class ConfigTests(unittest.TestCase):
                 seen[combo] = f"keys.{field}"
 
         commands = keys["command"]
-        self.assertEqual(len(commands), 7)
+        self.assertEqual(len(commands), 9)
         for index, entry in enumerate(commands):
             self.assertEqual(entry.get("machine"), "local", f"command[{index}] must set machine=local")
-            if entry.get("type") == "shell" and ("hc-attention" in entry["command"] or "hc-next-to-current" in entry["command"]):
+            if entry.get("type") == "shell" and any(
+                helper in entry["command"]
+                for helper in ("hc-attention", "hc-next-to-current", "hc-move-workspace")
+            ):
                 self.assertIn("HC_FOCUSED_", entry["command"], f"command[{index}] shell must reference HC_FOCUSED_")
             if entry.get("type") == "popup":
                 self.assertIs(entry.get("persistent"), False, f"command[{index}] popup must set persistent=false")
@@ -80,6 +83,17 @@ class ConfigTests(unittest.TestCase):
             for combo in combos:
                 self.assertNotIn(combo, seen, f"duplicate combo {combo} in command[{index}] vs {seen.get(combo)}")
                 seen[combo] = f"keys.command[{index}]"
+
+        move_commands = [entry for entry in commands if "hc-move-workspace" in entry["command"]]
+        self.assertEqual(len(move_commands), 2)
+        self.assertEqual(move_commands[0]["key"], ["alt+comma", "alt+shift+p", "alt+shift+up"])
+        self.assertEqual(move_commands[0]["type"], "shell")
+        self.assertEqual(move_commands[0]["machine"], "local")
+        self.assertIn(" up ", move_commands[0]["command"])
+        self.assertEqual(move_commands[1]["key"], ["alt+.", "alt+shift+n", "alt+shift+down"])
+        self.assertEqual(move_commands[1]["type"], "shell")
+        self.assertEqual(move_commands[1]["machine"], "local")
+        self.assertIn(" down ", move_commands[1]["command"])
 
 
 class HelperTestBase(unittest.TestCase):
