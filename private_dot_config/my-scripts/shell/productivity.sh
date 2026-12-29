@@ -424,7 +424,7 @@ hc-tui() {
 }
 
 # Open the current editline in the configured buffer editor without executing it,
-# matching Nushell's Ctrl-O OpenEditor ($env.config.buffer_editor = 'nvim-nu.sh').
+# matching Nushell's Ctrl-O OpenEditor ($env.config.buffer_editor = 'nvim-light').
 _productivity_exec_editor() {
     local editor=$1 tmpfile=$2
     case "$editor" in
@@ -435,8 +435,8 @@ _productivity_exec_editor() {
 
 _productivity_run_buffer_editor() {
     local tmpfile=$1 editor
-    if [ -z "${BUFFER_EDITOR:-}" ] && command -v nvim-nu.sh >/dev/null 2>&1; then
-        editor='nvim-nu.sh'
+    if [ -z "${BUFFER_EDITOR:-}" ] && command -v nvim-light >/dev/null 2>&1; then
+        editor='nvim-light'
     else
         editor=${BUFFER_EDITOR:-${VISUAL:-${EDITOR:-nvim}}}
     fi

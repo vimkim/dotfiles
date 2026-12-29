@@ -86,11 +86,11 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                     res = subprocess.run([shell, "-n", str(path)], capture_output=True, text=True, timeout=5)
                     self.assertEqual(res.returncode, 0, f"{shell} -n {path}: {res.stderr}")
 
-    def test_buffer_editor_prefers_nvim_nu_then_falls_back(self) -> None:
+    def test_buffer_editor_prefers_nvim_light_then_falls_back(self) -> None:
         log = self.root / "editor.log"
-        nvim_nu = self.bin / "nvim-nu.sh"
-        nvim_nu.write_text(f"#!/bin/sh\necho nvim-nu >> {log}\n")
-        nvim_nu.chmod(0o755)
+        nvim_light = self.bin / "nvim-light"
+        nvim_light.write_text(f"#!/bin/sh\necho nvim-light >> {log}\n")
+        nvim_light.chmod(0o755)
         fallback = self.bin / "fallback-ed"
         fallback.write_text(f"#!/bin/sh\necho fallback >> {log}\n")
         fallback.chmod(0o755)
@@ -121,7 +121,7 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                 )
                 output = read_until(master, b"ED_DONE", timeout=5.0)
                 self.assertIn(b"ED_DONE", output, output.decode(errors="replace"))
-                self.assertEqual(log.read_text().splitlines(), ["nvim-nu", "fallback"])
+                self.assertEqual(log.read_text().splitlines(), ["nvim-light", "fallback"])
 
     def test_ctrl_o_edits_line_without_executing_and_preserves_on_abort(self) -> None:
         mock_ed = self.bin / "mock-ed.py"

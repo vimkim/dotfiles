@@ -17,3 +17,6 @@
 
 # Retired Fish shell config (unused).
 .config/fish/config.fish
+
+# Renamed to nvim-light (shared across nu, bash, and zsh Ctrl-O editline).
+.config/my-scripts/bin/nvim-nu.sh
