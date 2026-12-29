@@ -32,6 +32,7 @@ _zsh_cache_dir="$HOME/.cache/zsh-init"
 [[ -d "$_zsh_cache_dir" ]] || mkdir -p "$_zsh_cache_dir"
 _cached_source() {
     local cache="$_zsh_cache_dir/$1.zsh"
+    local watch_file="${3:-}"
     local -a init_words
     init_words=(${(z)2})
     local executable key cached_key temporary
@@ -39,7 +40,7 @@ _cached_source() {
     [[ -x "$executable" ]] || return 1
     key="# zsh-init: $2 | $executable | ${executable:A}"
     [[ -r "$cache" ]] && IFS= read -r cached_key < "$cache"
-    if [[ "$cached_key" != "$key" || "$executable" -nt "$cache" ]]; then
+    if [[ "$cached_key" != "$key" || "$executable" -nt "$cache" || ( -n "$watch_file" && -r "$watch_file" && "$watch_file" -nt "$cache" ) ]]; then
         temporary=$(mktemp "${cache}.XXXXXX") || return 1
         if (setopt pipefail; eval "$2") > "$temporary" 2>/dev/null && [[ -s "$temporary" ]]; then
             # Publish only complete, successful output, with its executable identity.
@@ -363,7 +364,7 @@ export forgit_revert_commit='grcm'
 # curl --proto '=https' -fLsS https://rossmacarthur.github.io/install/crate.sh \
     # | bash -s -- --repo rossmacarthur/sheldon --to ~/.local/bin
 if (( $+commands[sheldon] )); then
-    _cached_source sheldon 'sheldon source'
+    _cached_source sheldon 'sheldon source' "$HOME/.config/sheldon/plugins.toml"
     _cached_source sheldon-comp 'sheldon completions --shell zsh'
 fi
 
@@ -443,6 +444,21 @@ if ! command -v gh > /dev/null 2>&1; then
     echo "use 'gh extension install dlvhdr/gh-dash'"
 fi
 
+
+# Native live-filtering completion menu (keeps ZLE editline while filtering
+# Carapace candidates as you type; runs after oh-my-zsh/sheldon so nothing
+# overrides menu style).
+if ! (( $+functions[_fzf_tab_complete] )); then
+    zmodload -i zsh/complist
+    setopt MENU_COMPLETE
+    zstyle ':completion:*:*:*:*:*' menu select interactive
+    zstyle ':completion:*' menu select interactive
+    zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
+    zstyle ':completion:*' group-name ''
+    bindkey -M menuselect '^I' menu-complete
+    bindkey -M menuselect '^[[Z' reverse-menu-complete
+    [[ -n "${terminfo[kcbt]:-}" ]] && bindkey -M menuselect "$terminfo[kcbt]" reverse-menu-complete
+fi
 
 # Carapace completions (~1000 CLIs, matching nushell).
 # Runs after sheldon (so fzf-tab detection works) and before worktrunk (so `wt` keeps its own completer).
