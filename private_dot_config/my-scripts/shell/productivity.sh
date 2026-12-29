@@ -423,14 +423,108 @@ hc-tui() {
     fi
 }
 
+# Open the current editline in the configured buffer editor without executing it,
+# matching Nushell's Ctrl-O OpenEditor ($env.config.buffer_editor = 'nvim-nu.sh').
+_productivity_exec_editor() {
+    local editor=$1 tmpfile=$2
+    case "$editor" in
+        *[[:space:]]*) command sh -c "exec $editor \"\$1\"" _ "$tmpfile" ;;
+        *) command "$editor" "$tmpfile" ;;
+    esac
+}
+
+_productivity_run_buffer_editor() {
+    local tmpfile=$1 editor
+    if [ -z "${BUFFER_EDITOR:-}" ] && command -v nvim-nu.sh >/dev/null 2>&1; then
+        editor='nvim-nu.sh'
+    else
+        editor=${BUFFER_EDITOR:-${VISUAL:-${EDITOR:-nvim}}}
+    fi
+    if { true </dev/tty >/dev/null; } 2>/dev/null; then
+        _productivity_exec_editor "$editor" "$tmpfile" </dev/tty >/dev/tty
+    else
+        _productivity_exec_editor "$editor" "$tmpfile"
+    fi
+}
+
+_productivity_edit_buffer_via_editor() {
+    local content=$1 tmpfile editor_status=0 edited
+    tmpfile=$(command mktemp "${TMPDIR:-/tmp}/editline.XXXXXX") || return 1
+    if [ -n "$content" ]; then
+        printf '%s\n' "$content" > "$tmpfile"
+    else
+        : > "$tmpfile"
+    fi
+    _productivity_run_buffer_editor "$tmpfile" || editor_status=$?
+    if [ "$editor_status" -eq 0 ]; then
+        edited=$(command cat -- "$tmpfile"; printf '\001')
+        edited=${edited%$'\001'}
+        edited=${edited%$'\n'}
+        _PRODUCTIVITY_EDITED_LINE=$edited
+    fi
+    command rm -f -- "$tmpfile"
+    return "$editor_status"
+}
+
+_productivity_open_editor_bash() {
+    if _productivity_edit_buffer_via_editor "${READLINE_LINE:-}"; then
+        READLINE_LINE=$_PRODUCTIVITY_EDITED_LINE
+        READLINE_POINT=${#READLINE_LINE}
+    fi
+    unset _PRODUCTIVITY_EDITED_LINE
+}
+
+_productivity_open_editor_zsh() {
+    local edited has_tty=0
+    { true >/dev/tty; } 2>/dev/null && has_tty=1
+    if [ "$has_tty" -eq 1 ] && [ -n "${zle_bracketed_paste[2]:-}" ]; then
+        print -r -n -- "${zle_bracketed_paste[2]}" >/dev/tty
+    fi
+    if _productivity_edit_buffer_via_editor "${PREBUFFER:-}${BUFFER:-}"; then
+        edited=$_PRODUCTIVITY_EDITED_LINE
+        unset _PRODUCTIVITY_EDITED_LINE
+        if [ "$has_tty" -eq 1 ] && [ -n "${zle_bracketed_paste[1]:-}" ]; then
+            print -r -n -- "${zle_bracketed_paste[1]}" >/dev/tty
+        fi
+        if [ -z "${PREBUFFER:-}" ]; then
+            BUFFER=$edited
+            CURSOR=${#BUFFER}
+            zle redisplay
+        else
+            print -Rz -- "$edited"
+            zle send-break
+        fi
+    else
+        unset _PRODUCTIVITY_EDITED_LINE
+        if [ "$has_tty" -eq 1 ] && [ -n "${zle_bracketed_paste[1]:-}" ]; then
+            print -r -n -- "${zle_bracketed_paste[1]}" >/dev/tty
+        fi
+        zle redisplay
+    fi
+}
+
 if [ -n "${ZSH_VERSION-}" ]; then
     if command -v compdef >/dev/null 2>&1; then
         compdef _sudo sudo-path mysudo
+    fi
+    if [[ $- == *i* && -o zle ]]; then
+        [ -t 0 ] && command stty discard undef 2>/dev/null || :
+        zle -N _productivity_open_editor _productivity_open_editor_zsh
+        bindkey '^O' _productivity_open_editor
+        bindkey -M emacs '^O' _productivity_open_editor
+        bindkey -M viins '^O' _productivity_open_editor
+        bindkey -M vicmd '^O' _productivity_open_editor
     fi
 elif [ -n "${BASH_VERSION-}" ]; then
     if declare -F _command >/dev/null 2>&1; then
         complete -F _command sudo-path mysudo
     else
         complete -c sudo-path mysudo
+    fi
+    if [[ $- == *i* && -t 0 ]] && [[ -o emacs || -o vi ]]; then
+        command stty discard undef 2>/dev/null || :
+        bind -m emacs -x '"\C-o": _productivity_open_editor_bash'
+        bind -m vi-insert -x '"\C-o": _productivity_open_editor_bash'
+        bind -m vi-command -x '"\C-o": _productivity_open_editor_bash'
     fi
 fi

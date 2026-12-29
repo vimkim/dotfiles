@@ -1,0 +1,233 @@
+"""Verify carapace completion and Nushell-identical Ctrl-O editline behavior in Bash and Zsh."""
+
+import fcntl
+import os
+from pathlib import Path
+import pty
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import unittest
+
+
+REPO = Path(__file__).resolve().parents[1]
+BASHRC = REPO / "dot_bashrc"
+ZSHRC = REPO / "dot_zshrc"
+PRODUCTIVITY = REPO / "private_dot_config/my-scripts/shell/productivity.sh"
+
+
+def read_until(master: int, marker: bytes, timeout: float = 10.0) -> bytes:
+    """Read from PTY master until marker appears or timeout expires."""
+    output = b""
+    deadline = time.monotonic() + timeout
+    while marker not in output and time.monotonic() < deadline:
+        remaining = max(0.05, deadline - time.monotonic())
+        if select.select([master], [], [], min(0.1, remaining))[0]:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+    return output
+
+
+class ShellEditlineAndCarapaceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.home = self.root / "home"
+        (self.home / ".config/my-scripts/shell").mkdir(parents=True)
+        (self.home / ".config/my-scripts/bin").mkdir(parents=True)
+        (self.home / ".cache").mkdir(parents=True)
+        shutil.copyfile(BASHRC, self.home / ".bashrc")
+        shutil.copyfile(ZSHRC, self.home / ".zshrc")
+        shutil.copyfile(PRODUCTIVITY, self.home / ".config/my-scripts/shell/productivity.sh")
+
+    def _spawn_pty_shell(self, argv: list[str], env: dict[str, str], cwd: Path) -> tuple[int, subprocess.Popen[bytes]]:
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+
+        def setup_ctty() -> None:
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+        proc = subprocess.Popen(
+            argv,
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            cwd=cwd,
+            env=env,
+            preexec_fn=setup_ctty,
+        )
+        os.close(slave)
+        self.addCleanup(proc.wait, timeout=5)
+        self.addCleanup(proc.kill)
+        return master, proc
+
+    def test_shell_syntax(self) -> None:
+        for shell, files in (
+            ("bash", [BASHRC, PRODUCTIVITY]),
+            ("zsh", [ZSHRC, PRODUCTIVITY]),
+        ):
+            if not shutil.which(shell):
+                continue
+            with self.subTest(shell=shell):
+                for path in files:
+                    res = subprocess.run([shell, "-n", str(path)], capture_output=True, text=True, timeout=5)
+                    self.assertEqual(res.returncode, 0, f"{shell} -n {path}: {res.stderr}")
+
+    def test_buffer_editor_prefers_nvim_nu_then_falls_back(self) -> None:
+        log = self.root / "editor.log"
+        nvim_nu = self.bin / "nvim-nu.sh"
+        nvim_nu.write_text(f"#!/bin/sh\necho nvim-nu >> {log}\n")
+        nvim_nu.chmod(0o755)
+        fallback = self.bin / "fallback-ed"
+        fallback.write_text(f"#!/bin/sh\necho fallback >> {log}\n")
+        fallback.chmod(0o755)
+
+        target_file = self.root / "sample.txt"
+        target_file.write_text("hello\n")
+
+        for shell in [s for s in ("bash", "zsh") if shutil.which(s)]:
+            with self.subTest(shell=shell):
+                log.unlink(missing_ok=True)
+                prefix = ["--noprofile", "--norc"] if shell == "bash" else ["-f"]
+                env = {
+                    **os.environ,
+                    "HOME": str(self.home),
+                    "PATH": f"{self.bin}:{os.environ['PATH']}",
+                    "VISUAL": str(fallback),
+                    "EDITOR": str(fallback),
+                }
+                env.pop("BUFFER_EDITOR", None)
+
+                master, _ = self._spawn_pty_shell(
+                    [shell, *prefix, "-c",
+                     f'source "{PRODUCTIVITY}"; _productivity_run_buffer_editor "{target_file}"; '
+                     f'PATH=/usr/bin:/bin _productivity_run_buffer_editor "{target_file}"; '
+                     f'printf "ED_%s\\n" "DONE"'],
+                    env,
+                    self.root,
+                )
+                output = read_until(master, b"ED_DONE", timeout=5.0)
+                self.assertIn(b"ED_DONE", output, output.decode(errors="replace"))
+                self.assertEqual(log.read_text().splitlines(), ["nvim-nu", "fallback"])
+
+    def test_ctrl_o_edits_line_without_executing_and_preserves_on_abort(self) -> None:
+        mock_ed = self.bin / "mock-ed.py"
+        mock_ed.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "p = Path(sys.argv[1])\n"
+            "mode = Path(os.environ['ED_MODE_FILE']).read_text().strip()\n"
+            "if mode == 'append':\n"
+            "    text = p.read_text().rstrip('\\n')\n"
+            "    p.write_text(text + ' after\\n')\n"
+            "    sys.exit(0)\n"
+            "p.write_text('echo WRONG_ABORT\\n')\n"
+            "sys.exit(1)\n"
+        )
+        mock_ed.chmod(0o755)
+        mode_file = self.root / "ed-mode.txt"
+
+        for shell in [s for s in ("bash", "zsh") if shutil.which(s)]:
+            with self.subTest(shell=shell):
+                env = {
+                    **os.environ,
+                    "HOME": str(self.home),
+                    "TERM": "xterm-256color",
+                    "PATH": f"{self.bin}:{os.environ['PATH']}",
+                    "BUFFER_EDITOR": str(mock_ed),
+                    "ED_MODE_FILE": str(mode_file),
+                }
+                if shell == "bash":
+                    rc = self.root / f"rc.{shell}"
+                    rc.write_text(f'PS1="READY> "\nsource "{PRODUCTIVITY}"\n')
+                    argv = [shell, "--noprofile", "--rcfile", str(rc), "-i"]
+                else:
+                    zdot = self.root / "zdot"
+                    zdot.mkdir(exist_ok=True)
+                    (zdot / ".zshrc").write_text(f'PROMPT="READY> "\nsource "{PRODUCTIVITY}"\n')
+                    env["ZDOTDIR"] = str(zdot)
+                    argv = [shell, "-i"]
+
+                master, _ = self._spawn_pty_shell(argv, env, self.root)
+                out = read_until(master, b"READY> ")
+                self.assertIn(b"READY> ", out)
+
+                # 1) Normal edit (exit 0): appends " after", must NOT auto-execute.
+                mode_file.write_text("append\n")
+                os.write(master, b"echo before")
+                time.sleep(0.15)
+                os.write(master, b"\x0f")
+                out = read_until(master, b"echo before after", timeout=5.0)
+                self.assertIn(b"echo before after", out, out.decode(errors="replace"))
+                self.assertNotIn(b"before after\r\n", out)
+
+                # Press Enter to execute edited command.
+                os.write(master, b"\r")
+                out = read_until(master, b"READY> ", timeout=5.0)
+                self.assertIn(b"before after", out, out.decode(errors="replace"))
+
+                # 2) Aborted edit (exit 1): original buffer must remain intact.
+                mode_file.write_text("abort\n")
+                os.write(master, b"echo kept")
+                time.sleep(0.15)
+                os.write(master, b"\x0f")
+                time.sleep(0.3)
+                os.write(master, b"\r")
+                out = read_until(master, b"READY> ", timeout=5.0)
+                self.assertIn(b"kept", out, out.decode(errors="replace"))
+                self.assertNotIn(b"WRONG_ABORT", out, out.decode(errors="replace"))
+
+    @unittest.skipUnless(shutil.which("carapace"), "requires carapace")
+    def test_carapace_registers_git_and_preserves_wt_completer(self) -> None:
+        has_wt = bool(shutil.which("wt"))
+        for shell in [s for s in ("bash", "zsh") if shutil.which(s)]:
+            with self.subTest(shell=shell):
+                env = {
+                    **os.environ,
+                    "HOME": str(self.home),
+                    "ZDOTDIR": str(self.home),
+                    "TERM": "xterm-256color",
+                    "DISABLE_AUTO_UPDATE": "true",
+                }
+                if shell == "bash":
+                    argv = [shell, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"]
+                    probe = (
+                        b'complete -p git; '
+                        + (b'complete -p wt; ' if has_wt else b'')
+                        + b'printf "CARAPACE_%s\\n" "OK"\r'
+                    )
+                else:
+                    argv = [shell, "-i"]
+                    probe = (
+                        b'print -r -- "git=$_comps[git]"; '
+                        + (b'print -r -- "wt=$_comps[wt]"; ' if has_wt else b'')
+                        + b'printf "CARAPACE_%s\\n" "OK"\r'
+                    )
+
+                master, _ = self._spawn_pty_shell(argv, env, self.root)
+                read_until(master, b"\x1b[?2004h", timeout=8.0)
+                os.write(master, probe)
+                out = read_until(master, b"CARAPACE_OK", timeout=10.0)
+                decoded = out.decode(errors="replace")
+                self.assertIn("CARAPACE_OK", decoded, decoded)
+                self.assertIn("_carapace_completer", decoded, decoded)
+                if has_wt:
+                    self.assertIn("_wt_lazy_complete", decoded, decoded)
+
+
+if __name__ == "__main__":
+    unittest.main()

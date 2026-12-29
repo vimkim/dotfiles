@@ -353,6 +353,12 @@ if command -v atuin >/dev/null 2>&1; then
     eval "$(atuin init bash)"
 fi
 
+# Carapace completions (~1000 CLIs, matching nushell).
+# Runs before worktrunk so `wt` keeps its own dynamic completer.
+if (( BASH_VERSINFO[0] >= 4 )) && command -v carapace >/dev/null 2>&1; then
+    source <(carapace _carapace bash)
+fi
+
 # Everyday helpers shared with Zsh, after shell-specific initialization.
 . "$HOME/.config/my-scripts/shell/productivity.sh"
 

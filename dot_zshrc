@@ -444,6 +444,17 @@ if ! command -v gh > /dev/null 2>&1; then
 fi
 
 
+# Carapace completions (~1000 CLIs, matching nushell).
+# Runs after sheldon (so fzf-tab detection works) and before worktrunk (so `wt` keeps its own completer).
+if (( $+commands[carapace] )); then
+    if (( $+functions[_fzf_tab_complete] )); then
+        zstyle ':completion:*:descriptions' format '[%d]'
+    else
+        zstyle ':completion:*' format $'\e[2;37mCompleting %d\e[m'
+    fi
+    _cached_source carapace 'carapace _carapace zsh'
+fi
+
 # zsh personal aliases
 source "$MY_SCRIPTS/zsh/aliases.zsh"
 source "$MY_SCRIPTS/shell/productivity.sh"
