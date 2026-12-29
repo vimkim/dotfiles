@@ -4,6 +4,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shutil
 import subprocess
@@ -227,6 +228,54 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                 self.assertIn("_carapace_completer", decoded, decoded)
                 if has_wt:
                     self.assertIn("_wt_lazy_complete", decoded, decoded)
+
+    @unittest.skipUnless(shutil.which("carapace"), "requires carapace")
+    def test_bash_readline_single_tab_lists_and_cycles_carapace_matches(self) -> None:
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("requires bash")
+        env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "TERM": "xterm-256color",
+        }
+        argv = [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"]
+        master, _ = self._spawn_pty_shell(argv, env, self.root)
+        read_until(master, b"\x1b[?2004h", timeout=8.0)
+
+        os.write(
+            master,
+            b'bind -v; bind -q menu-complete; bind -q menu-complete-backward; printf "BIND_%s\\n" "OK"\r',
+        )
+        probe_out = read_until(master, b"BIND_OK", timeout=8.0).decode(errors="replace")
+        self.assertIn("BIND_OK", probe_out, probe_out)
+        for expected in (
+            "set show-all-if-ambiguous on",
+            "set menu-complete-display-prefix on",
+            "set completion-ignore-case on",
+            "set colored-stats on",
+            "set colored-completion-prefix on",
+            r'"\C-i"',
+            r'"\e[Z"',
+        ):
+            self.assertIn(expected, probe_out, probe_out)
+
+        read_until(master, b"\x1b[?2004h", timeout=5.0)
+        os.write(master, b"git che")
+        echo_out = read_until(master, b"git che", timeout=5.0)
+        self.assertIn(b"git che", echo_out)
+
+        # First Tab immediately lists Carapace candidates without requiring a second Tab.
+        os.write(master, b"\t")
+        first_tab = read_until(master, b"git che", timeout=8.0).decode(errors="replace")
+        clean_first = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07", "", first_tab)
+        self.assertIn("check-attr", clean_first, clean_first)
+        self.assertIn("checkout", clean_first, clean_first)
+
+        # Second Tab cycles onto the first match on the edit line.
+        os.write(master, b"\t")
+        second_tab = read_until(master, b"ck-attr", timeout=5.0).decode(errors="replace")
+        self.assertIn("ck-attr", second_tab, second_tab)
 
 
 if __name__ == "__main__":
