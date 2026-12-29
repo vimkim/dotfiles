@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "How vimkim/dotfiles is structured and deployed",
+    "locale": "en",
+    "output": "how-it-works.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/vimkim/dotfiles.git",
+      "provider": "github",
+      "revision": "92f9923b45eae4bfada2627850cc7c83a835e651"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "components": [
+    {
+      "id": "chezmoi_cfg",
+      "type": "security",
+      "icon": "key",
+      "label": "chezmoi.toml.tmpl",
+      "sublabel": "cubrid profile & local vars",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        { "path": ".chezmoi.toml.tmpl", "line": 1, "end_line": 13 }
+      ]
+    },
+    {
+      "id": "source_repo",
+      "type": "external",
+      "icon": "doc",
+      "label": "dotfiles source",
+      "sublabel": "vimkim/dotfiles checkout",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        { "path": ".chezmoiignore", "line": 1, "end_line": 29 },
+        { "path": ".chezmoiremove", "line": 1, "end_line": 22 }
+      ]
+    },
+    {
+      "id": "ignore_guard",
+      "type": "security",
+      "icon": "lock",
+      "label": "Ignore & secrets",
+      "sublabel": "docs, tests, auth tokens",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        { "path": ".chezmoiignore", "line": 1, "end_line": 29 }
+      ]
+    },
+    {
+      "id": "chezmoi_apply",
+      "type": "backend",
+      "icon": "sync",
+      "label": "chezmoi apply",
+      "sublabel": "templates & safe skip wrapper",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        { "path": "private_dot_config/my-scripts/bin/executable_chezmoi-apply-unmodified", "line": 1, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "once_hooks",
+      "type": "backend",
+      "icon": "tool",
+      "label": "Bootstrap hooks",
+      "sublabel": "run_once_* tool installers",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        { "path": ".chezmoiscripts/run_once_after_install-github-tools.sh", "line": 1, "end_line": 14 },
+        { "path": ".chezmoiscripts/run_once_after_install-dirpick.sh", "line": 1, "end_line": 9 },
+        { "path": ".chezmoiscripts/run_once_before_install-html-serve.sh", "line": 1, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "shells",
+      "type": "frontend",
+      "icon": "terminal",
+      "label": "Shells & prompt",
+      "sublabel": "nushell, zsh, bash, starship",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        { "path": "private_dot_config/nushell/config.nu", "line": 1, "end_line": 40 },
+        { "path": "dot_zshrc", "line": 1, "end_line": 40 },
+        { "path": "dot_bashrc", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "helpers",
+      "type": "backend",
+      "icon": "server",
+      "label": "my-scripts/bin",
+      "sublabel": "pickers, ls-*, ports, ai*",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        { "path": "private_dot_config/my-scripts/shell/productivity.sh", "line": 1, "end_line": 40 },
+        { "path": "private_dot_config/my-scripts/bin/executable_dir-history", "line": 1, "end_line": 35 }
+      ]
+    },
+    {
+      "id": "agents",
+      "type": "backend",
+      "icon": "bot",
+      "label": "Agent configs",
+      "sublabel": "Claude, Codex, Gemini",
+      "row": 2,
+      "col": 2,
+      "sources": [
+        { "path": "dot_claude/CLAUDE.md.tmpl", "line": 1, "end_line": 1 },
+        { "path": "dot_codex/AGENTS.md", "line": 1, "end_line": 32 },
+        { "path": "dot_gemini/AGENTS.md.tmpl", "line": 1, "end_line": 1 }
+      ]
+    },
+    {
+      "id": "terminals",
+      "type": "frontend",
+      "icon": "globe",
+      "label": "Terminal & mux",
+      "sublabel": "WezTerm, Herdr, Zellij, git",
+      "row": 0,
+      "col": 3,
+      "sources": [
+        { "path": "dot_wezterm.lua", "line": 1, "end_line": 40 },
+        { "path": "private_dot_config/herdr/config.toml", "line": 1, "end_line": 40 },
+        { "path": "dot_gitconfig", "line": 1, "end_line": 47 }
+      ]
+    },
+    {
+      "id": "daily_update",
+      "type": "backend",
+      "icon": "clock",
+      "label": "daily-update",
+      "sublabel": "repos, CLIs, stale skills",
+      "row": 1,
+      "col": 3,
+      "sources": [
+        { "path": "private_dot_config/my-scripts/bin/executable_daily-update", "line": 1, "end_line": 14 },
+        { "path": "private_dot_config/my-scripts/daily_update/cli.py", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "state_store",
+      "type": "database",
+      "icon": "database",
+      "label": "State & inventory",
+      "sublabel": "skills.json & daily-update.toml",
+      "row": 2,
+      "col": 3,
+      "sources": [
+        { "path": "private_dot_config/my-scripts/bin/executable_my-skill-check", "line": 1, "end_line": 40 },
+        { "path": "private_dot_config/my-scripts/skills.json", "line": 1, "end_line": 40 },
+        { "path": "private_dot_config/my-scripts/daily-update.toml", "line": 1, "end_line": 40 }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Chezmoi control",
+      "wraps": ["chezmoi_apply", "once_hooks"]
+    },
+    {
+      "kind": "region",
+      "label": "Deployed home config",
+      "wraps": ["shells", "helpers", "agents"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Upkeep & local state",
+      "wraps": ["daily_update", "state_store"]
+    }
+  ],
+  "connections": [
+    { "id": "cfg-to-apply", "from": "chezmoi_cfg", "to": "chezmoi_apply", "label": "Profile data" },
+    { "id": "repo-to-apply", "from": "source_repo", "to": "chezmoi_apply", "label": "Managed tree", "variant": "emphasis" },
+    { "id": "ignore-to-apply", "from": "ignore_guard", "to": "chezmoi_apply", "label": "Skip secrets/docs", "variant": "security" },
+    { "id": "apply-to-hooks", "from": "chezmoi_apply", "to": "once_hooks", "label": "First run", "variant": "dashed" },
+    { "id": "apply-to-shells", "from": "chezmoi_apply", "to": "shells", "label": "Render rc files", "variant": "emphasis" },
+    { "id": "apply-to-helpers", "from": "chezmoi_apply", "to": "helpers", "label": "Install CLIs", "variant": "emphasis" },
+    { "id": "apply-to-agents", "from": "chezmoi_apply", "to": "agents", "label": "Link guidance" },
+    { "id": "shells-to-terminals", "from": "shells", "to": "terminals", "label": "Interactive session" },
+    { "id": "helpers-to-daily", "from": "helpers", "to": "daily_update", "label": "Run daily upkeep", "variant": "dashed" },
+    { "id": "daily-to-state", "from": "daily_update", "to": "state_store", "label": "Read inventory" },
+    { "id": "agents-to-state", "from": "agents", "to": "state_store", "label": "Check skills" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Safe apply and profiles",
+      "items": [
+        "chezmoi-apply-unmodified skips locally edited targets without running hooks.",
+        "Opt-in cubrid profile and deeptutorHome stay local in ~/.config/chezmoi/chezmoi.toml."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Secret and WSL guards",
+      "items": [
+        "Ignore rules keep docs, tests, and claude-account tokens out of deployment.",
+        "The fcvpn helper is deployed only when the Linux kernel reports WSL."
+      ]
+    }
+  ]
+}

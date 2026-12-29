@@ -10,3 +10,7 @@ __pycache__/
 
 # Disposable Python lint and formatting cache.
 /.ruff_cache/
+
+assets/readme/source/*.finalize*.json
+assets/readme/source/*.delivery.json
+.archify/
