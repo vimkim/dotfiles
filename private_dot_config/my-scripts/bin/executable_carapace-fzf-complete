@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""Interactive Carapace + fzf Tab completion helper for Bash.
+
+Reads Carapace-registered commands (`C\\t<cmd>`) and Bash aliases
+(`A\\t<name>\\t<value>`) from stdin, inspects the active command segment at
+`--point` in `--line`, queries `carapace <cmd> export ...`, displays colored
+candidates with descriptions in `fzf`, and prints `<new_point>\\n<new_line>\\x01`
+when a replacement should be applied.
+
+Exit codes:
+  0  Handled (either emitted replacement or user cancelled / Carapace message).
+  10 Fallback to Bash's generic fzf_bash_completion.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+FALLBACK_EXIT_CODE = 10
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_SAFE_BASH_CHAR_RE = re.compile(r"^[A-Za-z0-9_@%+=:,./-]$")
+
+_FG_COLORS: dict[str, int] = {
+    "black": 30,
+    "red": 31,
+    "green": 32,
+    "yellow": 33,
+    "blue": 34,
+    "magenta": 35,
+    "cyan": 36,
+    "white": 37,
+    "gray": 90,
+    "grey": 90,
+    "bright-black": 90,
+    "bright-red": 91,
+    "bright-green": 92,
+    "bright-yellow": 93,
+    "bright-blue": 94,
+    "bright-magenta": 95,
+    "bright-cyan": 96,
+    "bright-white": 97,
+}
+
+_STYLE_ATTRS: dict[str, int] = {
+    "bold": 1,
+    "dim": 2,
+    "italic": 3,
+    "underline": 4,
+    "underlined": 4,
+    "inverse": 7,
+}
+
+
+@dataclass(frozen=True)
+class Token:
+    """A shell token within the command line."""
+
+    start: int
+    end: int
+    text: str
+    raw: str
+
+
+@dataclass(frozen=True)
+class ParsedContext:
+    """Completion metadata supplied by the calling Bash session."""
+
+    carapace_cmds: set[str]
+    aliases: dict[str, str]
+
+
+def parse_context(text: str) -> ParsedContext:
+    """Parse `C\\t<cmd>` and `A\\t<name>\\t<value>` records from stdin."""
+    cmds: set[str] = set()
+    aliases: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line:
+            continue
+        parts = line.split("\t", 2)
+        kind = parts[0]
+        if kind == "C" and len(parts) >= 2 and parts[1]:
+            cmds.add(parts[1])
+        elif kind == "A" and len(parts) == 3 and parts[1]:
+            aliases[parts[1]] = parts[2]
+    return ParsedContext(carapace_cmds=cmds, aliases=aliases)
+
+
+def extract_active_segment(prefix: str) -> tuple[str, int]:
+    """Return the trailing unquoted command segment and its offset in `prefix`."""
+    quote: str | None = None
+    escaped = False
+    last_sep_end = 0
+    i = 0
+    n = len(prefix)
+
+    while i < n:
+        ch = prefix[i]
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if quote == "'":
+            if ch == "'":
+                quote = None
+            i += 1
+            continue
+        if quote == '"':
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quote = None
+            i += 1
+            continue
+
+        if ch == "\\":
+            escaped = True
+            i += 1
+        elif ch in ("'", '"'):
+            quote = ch
+            i += 1
+        elif ch in ("|", "&"):
+            if i + 1 < n and prefix[i + 1] == ch:
+                i += 2
+            else:
+                i += 1
+            last_sep_end = i
+        elif ch in (";", "(", "\n"):
+            i += 1
+            last_sep_end = i
+        else:
+            i += 1
+
+    return prefix[last_sep_end:], last_sep_end
+
+
+def tokenize_segment(
+    segment: str,
+    base_offset: int = 0,
+    append_trailing_empty: bool = True,
+) -> list[Token]:
+    """Tokenize a shell segment into `Token` spans, tolerating unclosed quotes."""
+    tokens: list[Token] = []
+    i = 0
+    n = len(segment)
+
+    while i < n:
+        while i < n and segment[i].isspace():
+            i += 1
+        if i >= n:
+            break
+
+        tok_start = i
+        chars: list[str] = []
+        quote: str | None = None
+        escaped = False
+
+        while i < n:
+            ch = segment[i]
+            if escaped:
+                chars.append(ch)
+                escaped = False
+                i += 1
+                continue
+            if quote == "'":
+                if ch == "'":
+                    quote = None
+                else:
+                    chars.append(ch)
+                i += 1
+                continue
+            if quote == '"':
+                if ch == "\\":
+                    if i + 1 < n and segment[i + 1] in ('"', "\\", "$", "`", "\n"):
+                        escaped = True
+                    else:
+                        chars.append(ch)
+                elif ch == '"':
+                    quote = None
+                else:
+                    chars.append(ch)
+                i += 1
+                continue
+
+            if ch.isspace():
+                break
+            if ch == "\\":
+                escaped = True
+                i += 1
+            elif ch in ("'", '"'):
+                quote = ch
+                i += 1
+            else:
+                chars.append(ch)
+                i += 1
+
+        tokens.append(
+            Token(
+                start=base_offset + tok_start,
+                end=base_offset + i,
+                text="".join(chars),
+                raw=segment[tok_start:i],
+            )
+        )
+
+    if append_trailing_empty:
+        point = base_offset + n
+        if not tokens or (tokens[-1].end < point):
+            tokens.append(Token(start=point, end=point, text="", raw=""))
+
+    return tokens
+
+
+def strip_leading_env_assignments(tokens: list[Token]) -> list[Token]:
+    """Drop leading `VAR=val` prefixes while leaving the current token intact."""
+    idx = 0
+    while len(tokens) - idx > 1 and _ENV_ASSIGN_RE.match(tokens[idx].text):
+        idx += 1
+    return tokens[idx:]
+
+
+def expand_command_aliases(words: list[str], aliases: dict[str, str]) -> list[str]:
+    """Expand `words[0]` via Bash aliases (up to 3 hops, cycle-guarded)."""
+    if not words:
+        return words
+    expanded = list(words)
+    seen: set[str] = set()
+    for _ in range(3):
+        head = expanded[0]
+        if head in seen or head not in aliases:
+            break
+        seen.add(head)
+        alias_tokens = tokenize_segment(aliases[head], append_trailing_empty=False)
+        if not alias_tokens:
+            break
+        alias_words = [tok.text for tok in alias_tokens]
+        expanded = alias_words + expanded[1:]
+        if alias_words[0] == head:
+            break
+    return expanded
+
+
+def style_to_ansi(style: str) -> str:
+    """Convert a Carapace style string into an ANSI SGR sequence."""
+    if not style:
+        return ""
+    codes: list[str] = []
+    for raw_tok in style.split():
+        tok = raw_tok.lower()
+        if tok in _STYLE_ATTRS:
+            codes.append(str(_STYLE_ATTRS[tok]))
+        elif tok in _FG_COLORS:
+            codes.append(str(_FG_COLORS[tok]))
+        elif tok.startswith("bg-"):
+            base = tok[3:]
+            if base in _FG_COLORS:
+                codes.append(str(_FG_COLORS[base] + 10))
+            elif base.startswith("color") and base[5:].isdigit():
+                codes.append(f"48;5;{base[5:]}")
+        elif tok.startswith("color") and tok[5:].isdigit():
+            codes.append(f"38;5;{tok[5:]}")
+        elif tok.startswith("#") and len(tok) == 7:
+            try:
+                r = int(tok[1:3], 16)
+                g = int(tok[3:5], 16)
+                b = int(tok[5:7], 16)
+                codes.append(f"38;2;{r};{g};{b}")
+            except ValueError:
+                pass
+    return f"\x1b[{';'.join(codes)}m" if codes else ""
+
+
+def _sanitize_cell(text: str) -> str:
+    return re.sub(r"[\r\n\t]+", " ", text).strip()
+
+
+def format_fzf_lines(values: list[dict]) -> list[str]:
+    """Format Carapace values as `idx\\tcolored_display\\tdescription` lines."""
+    displays: list[str] = []
+    descs: list[str] = []
+    styles: list[str] = []
+
+    for item in values:
+        disp = _sanitize_cell(str(item.get("display") or item.get("value") or ""))
+        desc = _sanitize_cell(str(item.get("description") or ""))
+        style = str(item.get("style") or "")
+        displays.append(disp)
+        descs.append(desc)
+        styles.append(style)
+
+    has_any_desc = any(descs)
+    pad = min(max((len(d) for d in displays), default=0), 32) if has_any_desc else 0
+
+    lines: list[str] = []
+    for idx, (disp, desc, style) in enumerate(zip(displays, descs, styles)):
+        ansi = style_to_ansi(style)
+        colored_disp = f"{ansi}{disp}\x1b[0m" if ansi else disp
+        if desc:
+            spacing = " " * max(1, pad - len(disp) + 2)
+            lines.append(f"{idx}\t{colored_disp}{spacing}\t\x1b[2m{desc}\x1b[0m")
+        else:
+            lines.append(f"{idx}\t{colored_disp}\t")
+    return lines
+
+
+def escape_bash_word(value: str) -> str:
+    """Escape a completed value for insertion into an unquoted Bash line."""
+    if not value:
+        return "''"
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return shlex.quote(value)
+
+    prefix = ""
+    rest = value
+    if value.startswith("~/"):
+        prefix = "~/"
+        rest = value[2:]
+
+    out: list[str] = [prefix]
+    for ch in rest:
+        if _SAFE_BASH_CHAR_RE.match(ch):
+            out.append(ch)
+        else:
+            out.append("\\" + ch)
+    return "".join(out)
+
+
+def should_add_space(value: str, nospace: str, suffix: str) -> bool:
+    """Decide whether a trailing space should follow the inserted completion."""
+    if not value:
+        return False
+    if nospace == "*" or value[-1] in nospace or value.endswith("/"):
+        return False
+    if suffix.startswith(" "):
+        return False
+    return True
+
+
+def apply_replacement(
+    line: str,
+    cur: Token,
+    value: str,
+    nospace: str,
+) -> tuple[int, str]:
+    """Compute `(new_point, new_line)` after replacing `cur` with `value`."""
+    suffix = line[cur.end :]
+    escaped = escape_bash_word(value)
+    add_space = should_add_space(value, nospace, suffix)
+    replacement = escaped + (" " if add_space else "")
+    new_line = line[: cur.start] + replacement + suffix
+    new_point = cur.start + len(replacement)
+    return new_point, new_line
+
+
+def query_carapace(cmd: str, argv: list[str]) -> dict | None:
+    """Run `carapace <cmd> export ...` and return parsed JSON or `None`."""
+    try:
+        res = subprocess.run(
+            ["carapace", cmd, "export", *argv],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    try:
+        data = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def select_candidate(values: list[dict], prompt_label: str) -> dict | None:
+    """Return the selected Carapace candidate dict, or `None` if cancelled."""
+    if len(values) == 1:
+        return values[0]
+
+    lines = format_fzf_lines(values)
+    fzf_cmd = [
+        "fzf",
+        "--ansi",
+        "--height",
+        os.environ.get("FZF_TMUX_HEIGHT", "40%"),
+        "--layout=reverse",
+        "--border=none",
+        "--delimiter=\t",
+        "--with-nth=2,3",
+        "--tabstop=2",
+        "--select-1",
+        "--exit-0",
+        "--prompt",
+        f"> {prompt_label}",
+    ]
+    extra_opts = os.environ.get("FZF_COMPLETION_OPTS", "")
+    if extra_opts:
+        try:
+            fzf_cmd.extend(shlex.split(extra_opts))
+        except ValueError:
+            pass
+
+    try:
+        res = subprocess.run(
+            fzf_cmd,
+            input="\n".join(lines) + "\n",
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+    except OSError:
+        return None
+
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+
+    first_line = res.stdout.splitlines()[0]
+    try:
+        idx = int(first_line.split("\t", 1)[0])
+        return values[idx]
+    except (ValueError, IndexError):
+        return None
+
+
+def complete_line(
+    line: str,
+    point: int,
+    ctx: ParsedContext,
+    querier=query_carapace,
+    selector=select_candidate,
+) -> tuple[int, tuple[int, str] | None]:
+    """Resolve completion for `(line, point)`.
+
+    Returns `(exit_code, replacement)` where `replacement` is `(new_point, new_line)`
+    or `None`.
+    """
+    point = max(0, min(point, len(line)))
+    prefix = line[:point]
+    segment, base_offset = extract_active_segment(prefix)
+    raw_tokens = tokenize_segment(segment, base_offset=base_offset, append_trailing_empty=True)
+    tokens = strip_leading_env_assignments(raw_tokens)
+
+    if len(tokens) < 2:
+        return FALLBACK_EXIT_CODE, None
+
+    cur = tokens[-1]
+    if cur.raw.startswith("$"):
+        return FALLBACK_EXIT_CODE, None
+
+    words = [tok.text for tok in tokens]
+    argv = expand_command_aliases(words, ctx.aliases)
+    resolved_cmd = os.path.basename(argv[0]) if argv and argv[0] else ""
+    if not resolved_cmd or resolved_cmd not in ctx.carapace_cmds:
+        return FALLBACK_EXIT_CODE, None
+
+    data = querier(resolved_cmd, [resolved_cmd, *argv[1:]])
+    if data is None:
+        return FALLBACK_EXIT_CODE, None
+
+    values = data.get("values") or []
+    messages = data.get("messages") or []
+    nospace = str(data.get("nospace") or "")
+
+    if not values:
+        if messages:
+            return 0, None
+        return FALLBACK_EXIT_CODE, None
+
+    prompt_label = re.sub(r"[\r\n]+", " ", segment.lstrip())
+    chosen = selector(values, prompt_label)
+    if chosen is None:
+        return 0, None
+
+    value = str(chosen.get("value") or "")
+    return 0, apply_replacement(line, cur, value, nospace)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--line", required=True, help="Current READLINE_LINE")
+    parser.add_argument("--point", required=True, type=int, help="Current READLINE_POINT")
+    args = parser.parse_args(argv)
+
+    ctx = parse_context(sys.stdin.read())
+    code, replacement = complete_line(args.line, args.point, ctx)
+    if replacement is not None:
+        new_point, new_line = replacement
+        sys.stdout.write(f"{new_point}\n{new_line}\x01")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

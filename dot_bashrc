@@ -392,3 +392,8 @@ fi
 if command -v wt >/dev/null 2>&1; then
     eval "$(command wt config shell init bash)"
 fi
+
+# Interactive fzf Tab completion (Carapace descriptions + fzf-tab-completion fallback).
+if [ -r "$HOME/.config/my-scripts/shell/bash-carapace-fzf.sh" ]; then
+    . "$HOME/.config/my-scripts/shell/bash-carapace-fzf.sh"
+fi
