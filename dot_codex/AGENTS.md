@@ -8,6 +8,8 @@
 - Stop agent-started background processes by harness task ID or recorded PID verified with `ps -o pid,ppid,user,lstart,args -p <pid>` before `kill <pid>`; never use `pkill -f`, `killall`, or `pgrep ... | xargs kill` (patterns can match your own shell command line or other sessions on this host).
 - Personal CLI tools: prioritize maintainability and code quality over performance; optimize only when explicitly requested, and favor simpler implementations (for example, clean Python over a Rust rewrite or complex fast-paths).
 - Copy-pasteable drafts (messages, comments, emails, prompts): present as plain text without Markdown blockquotes (`>`) so terminal drag-selection does not include leading `|` bars.
+- Tool setup and credential verification: never declare a local LLM or CLI tool ready from offline config checks or web UI HTTP 200 alone; run one live end-to-end inference or command probe, verify documented CLI flags against `--help` or live runs, and confirm provider/account preferences with the user before editing active model configs or switching to cached credentials.
+- Reasoning self-audit on user pushback: when the user flags confusion or questions an explanation, re-audit the underlying premise and test whether the claimed effect also holds under the null/baseline hypothesis before rephrasing.
 
 ## Work tracking and next steps
 
