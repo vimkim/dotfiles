@@ -13,6 +13,26 @@ Preserve unrelated source and deployed changes; edit sources only.
 
 Use `chezmoi-apply-unmodified` for deployments. Pulling or syncing unrelated remote changes (`chezmoi update`, `git pull`, etc.) still requires an explicit request.
 
+## Repository layout & checks
+
+- `dot_*`, `private_dot_config/`, `private_dot_local/`: managed home sources (see [shared and local agent configuration](docs/writable-agent-configs.md) for Claude, Codex, and Antigravity CLI config boundaries).
+- `.chezmoiscripts/`: `run_once_*` bootstrap installers; `.chezmoiignore` / `.chezmoiremove`: non-deployed paths and retired target cleanup.
+- `docs/`: operational guides for helpers and integrations (indexed in `README.md`).
+- `tests/`: Python `unittest` suite; run `python3 -B -m unittest discover -s tests` (plus `bash -n` / `zsh -n` when editing shell files).
+
+## Nushell config rules
+
+In Nushell, `source` and `use` are parser-time keywords: any referenced file must exist when `config.nu` is parsed. Select optional files at parse time with a `const` returning an existing path or `null` (verified with Nushell 0.114.1):
+
+```nu
+const optional_init = if ('~/.config/nushell/optional.nu' | path expand | path exists) {
+  '~/.config/nushell/optional.nu'
+} else {
+  null
+}
+source $optional_init
+```
+
 ## Guidance sources
 
 - Keep root `CLAUDE.md` identical to this file; both are repository-only guidance.

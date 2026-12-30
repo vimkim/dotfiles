@@ -17,7 +17,7 @@
 
 ## Herdr
 
-- When `HC_TERMINAL_ID` or `HERDR_ENV=1` is active, coordinate persistent `herdr-core` (`hc`) terminals asynchronously via `hc-commander` (`hcc` CLI, `hcc-commander` / `hcc-check` / `hcc-auto` skills) using flat/parented terminals grouped by `hcc.group`, `hcc.role`, and `cubrid.*` labels; the only default cap is 50 live AI agents per `hc` session.
+- When `HC_TERMINAL_ID` or `HERDR_ENV=1` is active, coordinate persistent `herdr-core` (`hc`) terminals asynchronously via `hc-commander` (`hcc` CLI, `hcc-commander` / `hcc-check` / `hcc-auto` skills) using flat/parented terminals grouped by `hcc.group`, `hcc.role`, and `cubrid.*` labels; the only default cap is 100 live AI agents per `hc` session.
 - Before delegating, spawning workers, reporting terminal locations, or launching agents in `hc` / Herdr, read `~/.agents/references/herdr-delegation.md`.
 
 ## Git workflow

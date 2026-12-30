@@ -25,3 +25,11 @@ Descriptive attributes shown alongside a directory's name to help choose it, sep
 **Profile**:
 A named, opt-in group of `daily-update` inventory entries, such as `cubrid`, that a machine enables for upkeep. On each machine a profile is enabled, disabled, or undetermined; only enabled profiles run. Profiles gate upkeep, never collection protection.
 _Avoid_: Feature, group, machine role
+
+**Project Candidate**:
+A visible, non-ignored directory between one level and the configured maximum depth beneath a search root. It does not need a project marker or version-control metadata, and discovery does not follow directory symlinks.
+_Avoid_: Repository, Git repository
+
+**Search Root**:
+An explicit top-level directory beneath which project candidates are discovered. The default roots are `~/gh`, `~/temp`, and `~/tmp`; `FIND_PROJECT_ROOTS` replaces them.
+_Avoid_: Project directory

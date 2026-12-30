@@ -20,7 +20,7 @@ Personal Linux dotfiles managed with [chezmoi](https://www.chezmoi.io/). The rep
   </picture>
 </p>
 
-`chezmoi apply` renders templates with machine-local values from `~/.config/chezmoi/chezmoi.toml`, skips documentation, tests, and secret token directories listed in `.chezmoiignore`, and deploys shells, scripts, and agent configs into `$HOME`. One-time scripts in `.chezmoiscripts/` install companion tools such as `gh-stack`, Dirpick, `html-serve`, and `herdr-next-to-current`. After setup, `daily-update` refreshes tracked checkouts, CLIs, and skills against `daily-update.toml` and `skills.json`.
+`chezmoi apply` renders templates with machine-local values from `~/.config/chezmoi/chezmoi.toml`, skips documentation, tests, and secret token directories listed in `.chezmoiignore`, and deploys shells, scripts, and agent configs into `$HOME`. One-time scripts in `.chezmoiscripts/` install companion tools such as `gh-stack`, Dirpick, `html-serve`, `herdr-next-to-current`, `my-git-utils`, and `shell-live-complete`. After setup, `daily-update` refreshes tracked checkouts, CLIs, and skills against `daily-update.toml` and `skills.json`.
 
 ## Quickstart
 
@@ -125,9 +125,10 @@ Interactive Bash and Zsh load `~/.config/my-scripts/shell/productivity.sh`. Nush
 
 | Command | Behavior |
 | --- | --- |
-| `c`, `i` | Pick a directory with `dir-picker`, then list its contents. |
+| `c`, `i` | Pick a directory with `dir-picker`, then list its contents (see [directory picker](docs/directory-picker.md)). |
 | `c DIR` | Change directly to `DIR`, then list its contents. |
 | `c [DIR] --query TEXT` | Browse `DIR` (current directory by default) with an initial name query. |
+| `bm`, `bm NAME`, `ba`, `bd`, `bl` | Manage and jump to shared directory bookmarks (`dir-bookmark`; see [directory bookmarks](docs/directory-bookmark.md)). |
 | `l`, `sl`, `ls-one-page` | Detailed `eza` grid within 70% of terminal height, newest first, including hidden files. |
 | `ls-full`, `lsf` | Complete listing in the same order without a page limit. |
 | `ll` | Detailed `eza` rows with owners and permissions. |
@@ -160,8 +161,9 @@ Directory history uses the shared Python `dir-history` command backed by SQLite 
 
 - `handoff-dir`: creates `.handoff/` and writes `*` to `.handoff/.gitignore`.
 - `difpr <pr-url>`: runs `npx difit --pr <url> --no-open --host 192.168.4.2`.
+- `prv <pr-url> [mode]`: opens a GitHub pull request diff with full file context in `nvim`, `diffnav`, or `delta`. See [prv](docs/prv.md).
 - `gh-html <file-or-url>`: prints a rendered githack URL for a pushed file in a public GitHub repo (`--cdn` selects the host). See [gh-html](docs/gh-html.md).
-- `html-serve`: serves the current directory with sortable Title, Created, and Modified headers (`--file`, `--port`), installed from `~/gh/html-serve` via `just sync`. See [serve-html](docs/serve-html.md).
+- `html-serve`: serves the current directory with sortable Title, Created, and Modified headers (`--file`, `--port`), installed from `~/gh/docserve` via `just sync`. See [serve-html](docs/serve-html.md).
 - `dirpick` / `dp`: terminal workbench installed from `~/gh/dirpick` into `~/.local/bin` (Git, Just, and Rust/Cargo required; `F7` switches Project root vs launch CWD). See [dirpick](docs/dirpick.md).
 - `my-skill-check`: offline Python 3 check comparing `~/.agents/skills`, `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills`, and `${CODEX_HOME:-$HOME/.codex}/skills` against `~/.config/my-scripts/skills.json` (`--manifest`, `--capture`). Exit `0` matches, `1` reports drift/broken entries, `2` reports config/scan errors.
 
@@ -211,8 +213,9 @@ Interactive `config.nu` and `.zshrc` call `daily-update --remind`, printing pend
 ### WezTerm, Herdr, and optional desktop setup
 
 - [WezTerm on Fedora KDE through Herdr](docs/wezterm-fedora.md) documents display-environment, XKB layout, and `dead_hamza` packaging notes.
+- [Herdr attention navigation](docs/herdr-attention.md) documents `Alt+u`/`Alt+o` workspace attention navigation (`herdr-attention`) alongside `hc-*` / `hc-tui` helpers.
 - [Herdr tab agent indicators](docs/herdr-tab-status.md) documents tab markers and updater controls.
-- `Alt+C` creates a Space below the current one and `Alt+Shift+C` reorders Spaces using [`vimkim/herdr-next-to-current`](https://github.com/vimkim/herdr-next-to-current) (Python 3.11+ with `curses`, Herdr **0.9.3 server, protocol 22**).
+- `Alt+C` creates a Space below the current one and `Alt+Shift+C` reorders Spaces using [`vimkim/herdr-next-to-current`](https://github.com/vimkim/herdr-next-to-current) (Python 3.11+ with `curses`, Herdr **0.9.3 or 0.9.5 server, protocol 22**).
 - [Installing the Colemak Programmer Layout](docs/colemakp.md) covers the optional KDE Wayland XKB layout.
 
 <details>
@@ -238,6 +241,16 @@ mv .zshrc.pre-oh-my-zsh .zshrc
 ```
 
 </details>
+
+## Documentation
+
+| Category | Guides |
+| --- | --- |
+| Chezmoi & agent configs | [chezmoi-apply-unmodified](docs/chezmoi-apply-unmodified.md) · [writable-agent-configs](docs/writable-agent-configs.md) · [claude-account](docs/claude-account.md) · [daily-update](docs/daily-update.md) |
+| Navigation & listings | [directory-picker](docs/directory-picker.md) · [directory-bookmark](docs/directory-bookmark.md) · [directory-history](docs/directory-history.md) · [ls-helper-family](docs/ls-helper-family.md) · [dirpick](docs/dirpick.md) |
+| GitHub & viewing | [prv](docs/prv.md) · [gh-html](docs/gh-html.md) · [serve-html](docs/serve-html.md) |
+| Terminals & desktop | [herdr-attention](docs/herdr-attention.md) · [herdr-tab-status](docs/herdr-tab-status.md) · [wezterm-fedora](docs/wezterm-fedora.md) · [colemakp](docs/colemakp.md) · [maple-mono-nerd-font](docs/maple-mono-nerd-font.md) |
+| Agent workflows | [domain](docs/agents/domain.md) · [issue-tracker](docs/agents/issue-tracker.md) · [triage-labels](docs/agents/triage-labels.md) |
 
 ## Development and license
 

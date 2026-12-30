@@ -20,7 +20,7 @@
   </picture>
 </p>
 
-`chezmoi apply`는 `~/.config/chezmoi/chezmoi.toml`의 머신별 값을 템플릿에 반영하고, `.chezmoiignore`에 적힌 문서·테스트·인증 토큰 경로는 건너뛴 채 셸, 스크립트, 에이전트 설정을 `$HOME`에 배포합니다. `.chezmoiscripts/`의 일회성 스크립트가 `gh-stack`, Dirpick, `html-serve`, `herdr-next-to-current` 같은 보조 도구를 설치합니다. 초기 설정 뒤에는 `daily-update`가 `daily-update.toml`과 `skills.json`을 기준으로 체크아웃, CLI, 스킬을 갱신합니다.
+`chezmoi apply`는 `~/.config/chezmoi/chezmoi.toml`의 머신별 값을 템플릿에 반영하고, `.chezmoiignore`에 적힌 문서·테스트·인증 토큰 경로는 건너뛴 채 셸, 스크립트, 에이전트 설정을 `$HOME`에 배포합니다. `.chezmoiscripts/`의 일회성 스크립트가 `gh-stack`, Dirpick, `html-serve`, `herdr-next-to-current`, `my-git-utils`, `shell-live-complete` 같은 보조 도구를 설치합니다. 초기 설정 뒤에는 `daily-update`가 `daily-update.toml`과 `skills.json`을 기준으로 체크아웃, CLI, 스킬을 갱신합니다.
 
 ## 빠른 시작
 
@@ -125,9 +125,10 @@ brew install eza fzf fd ripgrep lazygit delta mise direnv zoxide fastfetch diffn
 
 | 명령 | 동작 |
 | --- | --- |
-| `c`, `i` | `dir-picker`로 디렉터리를 고른 뒤 내용을 나열합니다. |
+| `c`, `i` | `dir-picker`로 디렉터리를 고른 뒤 내용을 나열합니다([디렉터리 선택기 문서](docs/directory-picker.md)). |
 | `c DIR` | `DIR`로 바로 이동하고 내용을 나열합니다. |
 | `c [DIR] --query TEXT` | 초기 검색어로 `DIR`(기본 현재 디렉터리)을 탐색합니다. |
+| `bm`, `bm NAME`, `ba`, `bd`, `bl` | 공용 디렉터리 북마크(`dir-bookmark`)를 관리하고 이동합니다([디렉터리 북마크 문서](docs/directory-bookmark.md)). |
 | `l`, `sl`, `ls-one-page` | 숨김 파일 포함, 최신 수정순 `eza` 그리드를 터미널 높이 70% 안에 표시합니다. |
 | `ls-full`, `lsf` | 같은 정렬로 페이지 제한 없이 전체 목록을 표시합니다. |
 | `ll` | 소유자와 권한을 포함한 `eza` 상세 목록입니다. |
@@ -160,8 +161,9 @@ brew install eza fzf fd ripgrep lazygit delta mise direnv zoxide fastfetch diffn
 
 - `handoff-dir`: `.handoff/`를 만들고 `.handoff/.gitignore`에 `*`를 기록합니다.
 - `difpr <pr-url>`: `npx difit --pr <url> --no-open --host 192.168.4.2`를 실행합니다.
+- `prv <pr-url> [mode]`: GitHub PR diff를 전체 파일 컨텍스트와 함께 `nvim`, `diffnav`, `delta`로 엽니다. [prv 문서](docs/prv.md) 참고.
 - `gh-html <file-or-url>`: 공개 GitHub 저장소에 푸시된 파일의 githack 렌더링 URL을 출력합니다(`--cdn` 지원). [gh-html 문서](docs/gh-html.md) 참고.
-- `html-serve`: 정렬 가능한 Title·Created·Modified 헤더로 현재 디렉터리를 서빙합니다(`--file`, `--port`). `~/gh/html-serve`에서 `just sync`로 설치합니다. [serve-html 문서](docs/serve-html.md) 참고.
+- `html-serve`: 정렬 가능한 Title·Created·Modified 헤더로 현재 디렉터리를 서빙합니다(`--file`, `--port`). `~/gh/docserve`에서 `just sync`로 설치합니다. [serve-html 문서](docs/serve-html.md) 참고.
 - `dirpick` / `dp`: `~/gh/dirpick`에서 `~/.local/bin`으로 설치되는 터미널 워크벤치입니다(Git, Just, Rust/Cargo 필요, `F7`로 Project root와 시작 CWD 전환). [dirpick 문서](docs/dirpick.md) 참고.
 - `my-skill-check`: 오프라인 Python 3 검사 도구로 `~/.agents/skills`, `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills`, `${CODEX_HOME:-$HOME/.codex}/skills`를 `~/.config/my-scripts/skills.json`과 대조합니다(`--manifest`, `--capture`). 종료 코드 `0` 일치, `1` 차이 또는 깨진 항목, `2` 설정·스캔 오류.
 
@@ -211,8 +213,9 @@ daily-update --reset                            # 오늘 완료 기록을 지워
 ### WezTerm, Herdr, 선택형 데스크톱 설정
 
 - [WezTerm on Fedora KDE through Herdr](docs/wezterm-fedora.md): 디스플레이 환경, XKB 레이아웃, `dead_hamza` 패키징 진단 노트.
+- [Herdr 주의 집중 탐색](docs/herdr-attention.md): `Alt+u`/`Alt+o` 워크스페이스 탐색(`herdr-attention`) 및 `hc-*` / `hc-tui` 도우미 안내.
 - [Herdr 탭 에이전트 표시](docs/herdr-tab-status.md): 탭 상태 마커와 업데이터 제어 설명.
-- `Alt+C`는 현재 Space 바로 아래에 새 Space를 만들고, `Alt+Shift+C`는 [`vimkim/herdr-next-to-current`](https://github.com/vimkim/herdr-next-to-current)로 순서를 바꿉니다(Python 3.11+ `curses`, Herdr **0.9.3 서버, 프로토콜 22**).
+- `Alt+C`는 현재 Space 바로 아래에 새 Space를 만들고, `Alt+Shift+C`는 [`vimkim/herdr-next-to-current`](https://github.com/vimkim/herdr-next-to-current)로 순서를 바꿉니다(Python 3.11+ `curses`, Herdr **0.9.3 또는 0.9.5 서버, 프로토콜 22**).
 - [Colemak 프로그래머 레이아웃 설치](docs/colemakp.md): 선택형 KDE Wayland XKB 레이아웃.
 
 <details>
@@ -238,6 +241,16 @@ mv .zshrc.pre-oh-my-zsh .zshrc
 ```
 
 </details>
+
+## 문서
+
+| 분류 | 가이드 |
+| --- | --- |
+| chezmoi 및 에이전트 설정 | [chezmoi-apply-unmodified](docs/chezmoi-apply-unmodified.md) · [writable-agent-configs](docs/writable-agent-configs.md) · [claude-account](docs/claude-account.md) · [daily-update](docs/daily-update.md) |
+| 탐색 및 목록 도우미 | [directory-picker](docs/directory-picker.md) · [directory-bookmark](docs/directory-bookmark.md) · [directory-history](docs/directory-history.md) · [ls-helper-family](docs/ls-helper-family.md) · [dirpick](docs/dirpick.md) |
+| GitHub 및 문서 뷰어 | [prv](docs/prv.md) · [gh-html](docs/gh-html.md) · [serve-html](docs/serve-html.md) |
+| 터미널 및 데스크톱 | [herdr-attention](docs/herdr-attention.md) · [herdr-tab-status](docs/herdr-tab-status.md) · [wezterm-fedora](docs/wezterm-fedora.md) · [colemakp](docs/colemakp.md) · [maple-mono-nerd-font](docs/maple-mono-nerd-font.md) |
+| 에이전트 워크플로 | [domain](docs/agents/domain.md) · [issue-tracker](docs/agents/issue-tracker.md) · [triage-labels](docs/agents/triage-labels.md) |
 
 ## 개발과 라이선스
 
