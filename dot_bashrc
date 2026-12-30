@@ -114,15 +114,27 @@ case "${PROMPT_COMMAND:-}" in
         ;;
 esac
 
+# Detect whether inshellisense will immediately wrap this outer shell (`is -s bash ; exit`),
+# so only the inner ISTERM=1 session loads ble.sh / shell-live-complete.
+_is_init="${XDG_DATA_HOME:-$HOME/.local/share}/inshellisense/init/bash/init.sh"
+_is_will_wrap=0
+if [ -z "${BASH_DISABLE_INSHELLISENSE:-}" ] && [ -z "${ISTERM:-}" ] \
+    && [ -z "${VSCODE_RESOLVING_ENVIRONMENT:-}" ] && [[ $- == *i* && $- != *c* ]] \
+    && command -v is >/dev/null 2>&1 && [ -f "$_is_init" ]; then
+    _is_will_wrap=1
+fi
+
 # Live completion toolkit (vimkim/shell-live-complete): minimal ble.sh + fzf fallback.
 _slc_dir=""
-for _slc_candidate in "${SHELL_LIVE_COMPLETE_DIR:-}" "$HOME/gh/shell-live-complete" "$HOME/.local/share/shell-live-complete"; do
-    if [ -n "$_slc_candidate" ] && [ -r "$_slc_candidate/bash/init.bash" ]; then
-        _slc_dir="$_slc_candidate"
-        break
-    fi
-done
-unset _slc_candidate
+if [ "$_is_will_wrap" -eq 0 ]; then
+    for _slc_candidate in "${SHELL_LIVE_COMPLETE_DIR:-}" "$HOME/gh/shell-live-complete" "$HOME/.local/share/shell-live-complete"; do
+        if [ -n "$_slc_candidate" ] && [ -r "$_slc_candidate/bash/init.bash" ]; then
+            _slc_dir="$_slc_candidate"
+            break
+        fi
+    done
+    unset _slc_candidate
+fi
 
 if [ -n "$_slc_dir" ] && [ -r "$_slc_dir/bash/preinit.bash" ]; then
     SHELL_LIVE_COMPLETE_DIR="$_slc_dir" . "$_slc_dir/bash/preinit.bash"
@@ -353,3 +365,10 @@ elif [[ -n "${BLE_VERSION-}" ]]; then
     ble-attach
 fi
 unset _slc_dir
+
+# inshellisense (IDE-style autocomplete overlay; coexists with carapace + ble.sh).
+# Set BASH_DISABLE_INSHELLISENSE=1 to bypass.
+if [ -z "${BASH_DISABLE_INSHELLISENSE:-}" ] && command -v is >/dev/null 2>&1 && [ -f "$_is_init" ]; then
+    . "$_is_init"
+fi
+unset _is_init _is_will_wrap

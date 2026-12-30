@@ -341,6 +341,49 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                 if has_wt:
                     self.assertIn("_wt_lazy_complete", out, out)
 
+    def test_bash_inshellisense_hook_respects_disable_flag(self) -> None:
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("requires bash")
+        fake_is = self.bin / "is"
+        fake_is.write_text("#!/bin/sh\nexit 0\n")
+        fake_is.chmod(0o755)
+        init_file = self.home / ".local/share/inshellisense/init/bash/init.sh"
+        init_file.parent.mkdir(parents=True, exist_ok=True)
+        init_file.write_text('printf "IS_HOOK_%s\\n" "LOADED"\n')
+
+        base_env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "TERM": "xterm-256color",
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "BASH_DISABLE_BLESH": "1",
+        }
+        base_env.pop("BASH_DISABLE_INSHELLISENSE", None)
+        base_env.pop("XDG_DATA_HOME", None)
+
+        with self.subTest(mode="enabled"):
+            master, _ = self._spawn_pty_shell(
+                [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
+                base_env,
+                self.root,
+            )
+            out = read_until(master, b"IS_HOOK_LOADED", timeout=8.0).decode(errors="replace")
+            self.assertIn("IS_HOOK_LOADED", out, out)
+
+        with self.subTest(mode="disabled"):
+            disabled_env = {**base_env, "BASH_DISABLE_INSHELLISENSE": "1"}
+            master, _ = self._spawn_pty_shell(
+                [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
+                disabled_env,
+                self.root,
+            )
+            read_until(master, b"\x1b[?2004h", timeout=8.0)
+            os.write(master, b'printf "IS_BYPASS_%s\\n" "OK"\r')
+            out = read_until(master, b"IS_BYPASS_OK", timeout=8.0).decode(errors="replace")
+            self.assertIn("IS_BYPASS_OK", out, out)
+            self.assertNotIn("IS_HOOK_LOADED", out, out)
+
 
 if __name__ == "__main__":
     unittest.main()
