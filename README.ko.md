@@ -117,6 +117,8 @@ chezmoi는 `.bash_profile`, `.profile`, `.zshenv`, 그리고 Nushell용 DeepTuto
 brew install eza fzf fd ripgrep lazygit delta mise direnv zoxide fastfetch diffnav
 ```
 
+Rust 툴체인은 `mise` 대신 `rustup`과 저장소별 `rust-toolchain.toml`로 관리하세요(`mise`의 `RUSTUP_TOOLCHAIN` 환경변수와 shim이 `rust-toolchain.toml`을 덮어씁니다).
+
 터미널 설정은 Maple Mono 글꼴을 씁니다. Fedora에서는 [Maple Mono Nerd Font 설치 가이드](docs/maple-mono-nerd-font.md)를 참고하세요.
 
 ## 셸 단축 명령과 도우미

@@ -117,6 +117,8 @@ Store a machine's DeepTutor runtime home in `~/.config/chezmoi/chezmoi.toml` (ne
 brew install eza fzf fd ripgrep lazygit delta mise direnv zoxide fastfetch diffnav
 ```
 
+Manage Rust toolchains with `rustup` and per-repo `rust-toolchain.toml` rather than `mise`; `mise`'s `RUSTUP_TOOLCHAIN` env var and shims override `rust-toolchain.toml`.
+
 The terminal config uses Maple Mono. On Fedora, see [Installing Maple Mono Nerd Font](docs/maple-mono-nerd-font.md).
 
 ## Shell shortcuts and helpers
