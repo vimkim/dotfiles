@@ -115,16 +115,18 @@ case "${PROMPT_COMMAND:-}" in
 esac
 
 # Detect whether inshellisense will immediately wrap this outer shell (`is -s bash ; exit`),
-# so only the inner ISTERM=1 session loads ble.sh / shell-live-complete.
+# so only the inner ISTERM=1 session loads line-editor hooks.
 _is_init="${XDG_DATA_HOME:-$HOME/.local/share}/inshellisense/init/bash/init.sh"
 _is_will_wrap=0
-if [ -z "${BASH_DISABLE_INSHELLISENSE:-}" ] && [ -z "${ISTERM:-}" ] \
+if [ -n "${BASH_ENABLE_INSHELLISENSE:-}" ] && [ -z "${ISTERM:-}" ] \
     && [ -z "${VSCODE_RESOLVING_ENVIRONMENT:-}" ] && [[ $- == *i* && $- != *c* ]] \
     && command -v is >/dev/null 2>&1 && [ -f "$_is_init" ]; then
     _is_will_wrap=1
 fi
 
-# Live completion toolkit (vimkim/shell-live-complete): minimal ble.sh + fzf fallback.
+# Live completion toolkit (vimkim/shell-live-complete): default to fzf mode
+# (set SHELL_LIVE_COMPLETE_MODE=ble to use ble.sh instead).
+: "${SHELL_LIVE_COMPLETE_MODE:=fzf}"
 _slc_dir=""
 if [ "$_is_will_wrap" -eq 0 ]; then
     for _slc_candidate in "${SHELL_LIVE_COMPLETE_DIR:-}" "$HOME/gh/shell-live-complete" "$HOME/.local/share/shell-live-complete"; do
@@ -366,9 +368,20 @@ elif [[ -n "${BLE_VERSION-}" ]]; then
 fi
 unset _slc_dir
 
-# inshellisense (IDE-style autocomplete overlay; coexists with carapace + ble.sh).
-# Set BASH_DISABLE_INSHELLISENSE=1 to bypass.
-if [ -z "${BASH_DISABLE_INSHELLISENSE:-}" ] && command -v is >/dev/null 2>&1 && [ -f "$_is_init" ]; then
+# Flyline (Rust Readline replacement with fuzzy tab completion).
+# Set BASH_DISABLE_FLYLINE=1 to fall back to shell-live-complete (fzf).
+_flyline_lib="${FLYLINE_LIB:-$HOME/.local/lib/libflyline.so}"
+if [ -z "${BASH_DISABLE_FLYLINE:-}" ] && [ -z "${BLE_VERSION:-}" ] \
+    && [ -z "${ISTERM:-}" ] && [ "$_is_will_wrap" -eq 0 ] \
+    && [ -r "$_flyline_lib" ]; then
+    if enable -f "$_flyline_lib" flyline 2>/dev/null; then
+        flyline mouse --mode disabled 2>/dev/null || :
+    fi
+fi
+unset _flyline_lib
+
+# inshellisense (opt-in IDE-style autocomplete overlay; run `is` manually or set BASH_ENABLE_INSHELLISENSE=1).
+if [ -n "${BASH_ENABLE_INSHELLISENSE:-}" ] && command -v is >/dev/null 2>&1 && [ -f "$_is_init" ]; then
     . "$_is_init"
 fi
 unset _is_init _is_will_wrap

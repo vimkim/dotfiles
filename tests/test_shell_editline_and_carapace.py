@@ -341,7 +341,7 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                 if has_wt:
                     self.assertIn("_wt_lazy_complete", out, out)
 
-    def test_bash_inshellisense_hook_respects_disable_flag(self) -> None:
+    def test_bash_inshellisense_is_opt_in_and_fzf_is_default(self) -> None:
         bash = shutil.which("bash")
         if not bash:
             self.skipTest("requires bash")
@@ -359,30 +359,46 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "BASH_DISABLE_BLESH": "1",
         }
-        base_env.pop("BASH_DISABLE_INSHELLISENSE", None)
+        base_env.pop("BASH_ENABLE_INSHELLISENSE", None)
+        base_env.pop("SHELL_LIVE_COMPLETE_MODE", None)
         base_env.pop("XDG_DATA_HOME", None)
 
-        with self.subTest(mode="enabled"):
+        with self.subTest(mode="default-opt-out-and-fzf-default"):
             master, _ = self._spawn_pty_shell(
                 [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
                 base_env,
                 self.root,
             )
+            read_until(master, b"\x1b[?2004h", timeout=8.0)
+            os.write(master, b'printf "MODE=%s IS_DEFAULT_%s\\n" "$SHELL_LIVE_COMPLETE_MODE" "OK"\r')
+            out = read_until(master, b"IS_DEFAULT_OK", timeout=8.0).decode(errors="replace")
+            self.assertIn("MODE=fzf IS_DEFAULT_OK", out, out)
+            self.assertNotIn("IS_HOOK_LOADED", out, out)
+
+        with self.subTest(mode="opt-in-enabled"):
+            enabled_env = {**base_env, "BASH_ENABLE_INSHELLISENSE": "1"}
+            master, _ = self._spawn_pty_shell(
+                [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
+                enabled_env,
+                self.root,
+            )
             out = read_until(master, b"IS_HOOK_LOADED", timeout=8.0).decode(errors="replace")
             self.assertIn("IS_HOOK_LOADED", out, out)
 
-        with self.subTest(mode="disabled"):
-            disabled_env = {**base_env, "BASH_DISABLE_INSHELLISENSE": "1"}
-            master, _ = self._spawn_pty_shell(
-                [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
-                disabled_env,
-                self.root,
-            )
-            read_until(master, b"\x1b[?2004h", timeout=8.0)
-            os.write(master, b'printf "IS_BYPASS_%s\\n" "OK"\r')
-            out = read_until(master, b"IS_BYPASS_OK", timeout=8.0).decode(errors="replace")
-            self.assertIn("IS_BYPASS_OK", out, out)
-            self.assertNotIn("IS_HOOK_LOADED", out, out)
+    def test_inshellisense_rc_toml_is_valid(self) -> None:
+        import tomllib
+
+        rc_path = REPO / "private_dot_config/inshellisense/rc.toml"
+        data = tomllib.loads(rc_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            data,
+            {
+                "useAliases": True,
+                "useNerdFont": True,
+                "maxSuggestions": 10,
+                "boxBorderStyle": "rounded",
+            },
+        )
 
 
 if __name__ == "__main__":

@@ -340,6 +340,8 @@ class ShellProductivityTests(unittest.TestCase):
             **self.env,
             "TERM": "xterm-256color",
             "BASH_FULL_INIT": "1",
+            "BASH_DISABLE_FLYLINE": "1",
+            "SHELL_LIVE_COMPLETE_MODE": "ble",
             "SHELL_LIVE_COMPLETE_DIR": "/home/vimkim/gh/shell-live-complete",
             "SHELL_LIVE_COMPLETE_BLESH": "/home/vimkim/.local/share/blesh/ble.sh",
         }
