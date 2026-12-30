@@ -133,10 +133,6 @@ PWD hooks. Until reloaded, an old Nushell session continues writing JSON; visits
 written there after import do not enter SQLite. Reload or close old Nushell
 sessions at cutover. New sessions load the SQLite adapter automatically.
 
-The deprecated `directory-history.nu` executable is a compatibility launcher for
-already-open Bash/Zsh sessions. It forwards their old arguments to `dir-history`
-and writes only SQLite. It can be removed after those sessions have been reloaded.
-
 ## Verification
 
 ```sh
@@ -146,5 +142,4 @@ python3 -B -m unittest discover -s tests -p test_shell_productivity.py
 
 These checks cover migration and retention, 24 simultaneous cold-start writers,
 lock contention and recovery, database errors, exact paths through fzf and shell
-adapters, cancellation, trash protection/failure, legacy launcher compatibility,
-and replacement of Nushell's old hook.
+adapters, cancellation, trash protection/failure, and replacement of Nushell's old hook.

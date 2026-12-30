@@ -219,7 +219,7 @@ Interactive `config.nu` and `.zshrc` call `daily-update --remind`, printing pend
 - [Installing the Colemak Programmer Layout](docs/colemakp.md) covers the optional KDE Wayland XKB layout.
 
 <details>
-<summary>Optional: X11 forwarding, Nix packages, and legacy oh-my-zsh</summary>
+<summary>Optional: X11 forwarding</summary>
 
 ```bash
 sudo dnf install xauth   # or: sudo apt install xauth / sudo pacman -S xorg-xauth
@@ -231,13 +231,6 @@ In `/etc/ssh/sshd_config`:
 X11Forwarding yes
 X11DisplayOffset 10
 X11UseLocalhost yes
-```
-
-If using Nix, `my-nix-install.sh` installs extra packages. Legacy oh-my-zsh:
-
-```bash
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-mv .zshrc.pre-oh-my-zsh .zshrc
 ```
 
 </details>

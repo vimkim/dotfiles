@@ -1,3 +1,0 @@
-#!/bin/sh
-# Compatibility for existing shells; new shells launch Codex directly.
-exec codex "$@"

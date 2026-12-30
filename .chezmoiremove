@@ -37,3 +37,23 @@
 .config/nushell/BOOKMARK.md
 .config/nushell/AGENTS.md
 .config/nushell/CLAUDE.md
+
+# Retired one-off backups, compatibility wrappers, and unused app configs.
+.config/backup/etc-fonts-local.conf
+.config/usr-share-X11-xkb-symbols-us-archlinux-250705
+.config/gita/.my-gita-freeze
+useful-patch/github-font-to-maple-mono.css
+.config/zsh/mdbook.zsh
+.config/my-scripts/bin/directory-history.nu
+.config/my-scripts/bin/codex-safe
+.config/alacritty/alacritty.toml
+.config/alacritty/catppuccin-mocha.toml
+.config/kitty/kitty.conf
+.config/broot/conf.hjson
+.config/broot/verbs.hjson
+.config/broot/skins/catppuccin-mocha.hjson
+.config/gitui/theme.ron
+.config/my-nix/useful-utils.sh
+.config/my-scripts/bin/my-nix-install.sh
+.config/my-scripts/bin/stowify.sh
+.config/my-scripts/bin/cubrid-pr-check.sh

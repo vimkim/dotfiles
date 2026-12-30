@@ -115,8 +115,6 @@ Inspect shortcuts with `/keymap`.
 
 Codex runs directly in the pane's terminal, so herdr and Ovis can identify its process.
 New Bash, Zsh, and Nushell sessions have no `codex` alias.
-The `codex-safe` command remains as a compatibility launcher for existing shell aliases:
-it immediately replaces itself with `codex`, forwarding arguments without filtering keys.
 
 Claude Code keeps its existing keybindings: Ctrl+X, then Ctrl+C cancels a turn.
 See the official [Codex keymap configuration](https://learn.chatgpt.com/docs/config-file/config-basic#tui-keymap)
@@ -146,7 +144,6 @@ See [Git includes](https://git-scm.com/docs/git-config#_includes).
 | Source | Destination | Purpose |
 | --- | --- | --- |
 | `dot_claude/keybindings.json` | `~/.claude/keybindings.json` | Claude shortcuts, including protected chat cancellation |
-| `private_dot_config/my-scripts/bin/executable_codex-safe` | `~/.config/my-scripts/bin/codex-safe` | Compatibility command for existing `codex-safe` aliases |
 | `dot_gitconfig` | `~/.gitconfig` | Shared Git settings and the local include |
 | `create_private_dot_gitconfig.local` | `~/.gitconfig.local` | Initial Git exceptions, created only if missing |
 | `private_dot_config/lazygit/config.yml` | `~/.config/lazygit/config.yml` | Current lazygit schema |

@@ -10,7 +10,6 @@ AGENTS.md
 
 # Repository verification artifacts are not deployed dotfiles.
 tests/**
-tools
 .gitattributes
 
 # claude-account tokens are secrets; keep `chezmoi add` from capturing them.

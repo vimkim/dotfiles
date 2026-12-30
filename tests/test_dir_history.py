@@ -404,21 +404,6 @@ class DirectoryHistoryTests(unittest.TestCase):
         self.assertTrue(Path(target).is_dir())
         self.assertIn(target, self.paths())
 
-    @unittest.skipUnless(shutil.which("fzf"), "requires fzf")
-    def test_compatibility_launcher_updates_sqlite_without_nushell(self):
-        path = self.directory("compatibility visit")
-        launcher = REPO / "private_dot_config/my-scripts/bin/executable_directory-history.nu"
-        result = subprocess.run(["bash", str(launcher), "--record", path], env=self.env,
-                                capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.paths(), [path])
-        output = self.root / "selected"
-        result = subprocess.run(["bash", str(launcher), "--output", str(output)],
-                                env={**self.env, "FZF_DEFAULT_OPTS": "--filter=compatibility"},
-                                capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output.read_bytes(), os.fsencode(path))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,6 +33,6 @@ Preconditions:
 
 - Install scripts are no-ops in a run, and externals are excluded. So `~/gh/docserve`, `~/gh/herdr-next-to-current`, `~/gh/dirpick`, and `~/.config/zellij/plugins/*.wasm` are absent, and `~/.config/my-scripts/share/serve-html` is a dangling symlink. `~/.codex/hooks.json` names `~/.codex/herdr-agent-state.sh`, which this source does not provide. All of this is expected in a run.
 - Launch applies the working tree. A checkout with git-ignored files deploys them as well: the main checkout deploys `~/.config/my-scripts/__pycache__/*.pyc` and `~/.claude/skills`, and a clean worktree does not. Compare `chezmoi --source <checkout> managed` between the two checkouts when a file count looks off.
-- chezmoi itself skips every dot-prefixed source entry, such as the skill folder `.claude/` and `.git`. `.chezmoiignore` adds `README.md`, `docs/`, `tests/`, `tools`, and the root guidance files. `useful-patch/` is not ignored, so `~/useful-patch` deploys.
+- chezmoi itself skips every dot-prefixed source entry, such as the skill folder `.claude/` and `.git`. `.chezmoiignore` adds `README.md`, `docs/`, `tests/`, and the root guidance files.
 - `create_private_dot_gitconfig.local` writes `~/.gitconfig.local` only when it is missing. Later source edits leave an existing file unchanged.
 - No pager is configured, so `chezmoi diff` prints straight to the transcript.

@@ -219,7 +219,7 @@ daily-update --reset                            # 오늘 완료 기록을 지워
 - [Colemak 프로그래머 레이아웃 설치](docs/colemakp.md): 선택형 KDE Wayland XKB 레이아웃.
 
 <details>
-<summary>선택 사항: X11 포워딩, Nix 패키지, 이전 oh-my-zsh</summary>
+<summary>선택 사항: X11 포워딩</summary>
 
 ```bash
 sudo dnf install xauth   # 또는: sudo apt install xauth / sudo pacman -S xorg-xauth
@@ -231,13 +231,6 @@ sudo dnf install xauth   # 또는: sudo apt install xauth / sudo pacman -S xorg-
 X11Forwarding yes
 X11DisplayOffset 10
 X11UseLocalhost yes
-```
-
-Nix를 쓴다면 `my-nix-install.sh`로 추가 패키지를 설치합니다. 이전 oh-my-zsh 설정:
-
-```bash
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-mv .zshrc.pre-oh-my-zsh .zshrc
 ```
 
 </details>

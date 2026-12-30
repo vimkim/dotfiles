@@ -27,7 +27,7 @@ class ShellProductivityTests(unittest.TestCase):
         self.data.mkdir()
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        for name in ("dir-picker", "file-picker.sh", "dir-history", "directory-history.nu", "ls-by-name"):
+        for name in ("dir-picker", "file-picker.sh", "dir-history", "ls-by-name"):
             target = self.bin / name
             shutil.copyfile(SCRIPTS / "bin" / ("executable_" + name), target)
             target.chmod(0o755)
