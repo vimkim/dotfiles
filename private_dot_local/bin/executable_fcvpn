@@ -16,7 +16,7 @@ fi
 
 win_home="${FCVPN_WINDOWS_HOME:-}"
 if [[ -z "${win_home}" ]] && command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
-    win_profile="$(cd /mnt/c 2>/dev/null && cmd.exe /C 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r\n' || true)"
+    win_profile="$(( [[ -d /mnt/c ]] && cd /mnt/c 2>/dev/null || true; cmd.exe /C 'echo %USERPROFILE%' 2>/dev/null ) | tr -d '\r\n' || true)"
     if [[ -n "${win_profile}" && "${win_profile}" != '%USERPROFILE%' ]]; then
         win_home="$(wslpath -u "${win_profile}" 2>/dev/null || true)"
     fi
