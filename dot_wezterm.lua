@@ -8,11 +8,10 @@ local config = wezterm.config_builder()
 config.color_scheme = "Catppuccin Macchiato"
 --  config.color_scheme = "Catppuccin Latte"
 
--- config.font = wezterm.font("JetBrainsMonoNL Nerd Font Propo", { weight = "Bold" })
--- config.font = wezterm.font("NotoSansM Nerd Font Propo", { weight = "Bold" })
 config.font = wezterm.font_with_fallback({
 	{ family = "Maple Mono NF", weight = "Bold" },
-	{ family = "Noto Sans Mono CJK KR", weight = "Bold" },
+	{ family = "Jetendard", weight = "Bold" },
+	{ family = "Flog Symbols" },
 })
 config.font_size = 12.0
 config.line_height = 0.85
