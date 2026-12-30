@@ -301,7 +301,7 @@ The three-day window comes from the installed 2.1.318 bundle, whose
 `chunk-gdkqhwa0.js` reads the stored refresh expiry and whose warning code
 subtracts three days. The [official 2.1.318 changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md#21318)
 documents `loginExpiresAt` and the ten-day warning threshold. Future Claude
-versions may change the window. See [verification results](claude-auth-renewal-verification.md).
+versions may change the window.
 
 ## How it works
 

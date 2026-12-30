@@ -2,9 +2,9 @@
 
 # just-pick-and-print.nu — fzf-pick a recipe and print its name to stdout.
 #
-# Unlike just-deprecated.nu, this does not expand the recipe's dry-run command.
-# It prints the bare recipe name (e.g. `build`) so the caller can construct an
-# editable `just build` command and let shell history record it.
+# Prints the bare recipe name (e.g. `build`) without expanding a dry-run
+# command so the caller can construct an editable `just build` command and let
+# shell history record it.
 def main [
     --justfile (-f): path
     --justdir  (-d): path

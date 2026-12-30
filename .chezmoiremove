@@ -25,3 +25,15 @@
 .config/blesh/init.sh
 .config/my-scripts/bin/carapace-fzf-complete
 .config/my-scripts/shell/bash-carapace-fzf.sh
+.config/bash/fzf-bash-completion.sh
+
+# Retired duplicate, typo, and deprecated helper files.
+.config/bat/themes/Catppuccin Frappe.tmTheme.1
+.config/my-scripts/bin/loftree-fn-arch.sh
+.config/my-scripts/bin/just-deprecated.nu
+.config/my-scripts/bin/git_blame_dir.sh
+
+# Moved docs or consolidated agent guidance into repo root / docs/.
+.config/nushell/BOOKMARK.md
+.config/nushell/AGENTS.md
+.config/nushell/CLAUDE.md

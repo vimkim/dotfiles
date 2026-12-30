@@ -19,23 +19,26 @@ The server, renderer assets, asset builder, tests, and design/research notes hav
 moved to the standalone repository. The server reads assets from its own Python
 package; the compatibility link does not control server rendering.
 
-## Migration and deployment
+## Bootstrap and updates
 
-After merging into the configured source checkout, run the bootstrap script from the configured source
-checkout before `chezmoi-apply-unmodified`. The helper excludes run scripts.
-The bootstrap installs from primary main. When an old asset directory exists,
-run the bootstrap directly: a parent `chezmoi apply` holds the state lock and
-cannot perform this transition. The script stops with a migration hint in that
-case, preserving the old directory. Before the old asset directory is
-replaced with a link, the bootstrap compares every file with the extracted
-package assets and backs up an exact match to
-`~/.local/state/html-serve/legacy-assets`. It then clears only that directory's
-previous chezmoi state record so the helper can create the new symlink. A locally changed asset directory or
-an occupied backup path is preserved and reported; report the helper's skip
-and remaining difference too. A directory symlink is also preserved for review
-if it points somewhere else. Re-running the bootstrap is safe.
+The bootstrap script (`.chezmoiscripts/run_once_before_install-html-serve.sh`)
+clones `vimkim/docserve` if missing, validates primary `main` and `origin`,
+and runs `just sync`. Afterwards, `daily-update` keeps the clean checkout and
+installation up to date.
 
-Review and verify these absolute targets with chezmoi diff:
+When an unlinked legacy `~/.config/my-scripts/share/serve-html` asset
+directory still exists on a machine, run the bootstrap script directly from the
+configured source checkout before `chezmoi-apply-unmodified` (a parent
+`chezmoi apply` holds the state lock and cannot perform the legacy-to-symlink
+transition; the script stops with a hint and preserves the directory). Before
+replacing the legacy directory with a symlink, the bootstrap compares every file
+with the extracted package assets, backs up an exact match to
+`~/.local/state/html-serve/legacy-assets`, and clears only that directory's
+previous chezmoi state record so `chezmoi-apply-unmodified` can create the
+symlink. Locally changed asset directories, occupied backup paths, or symlinks
+pointing elsewhere are preserved and reported. Re-running the bootstrap is safe.
+
+Review and verify these absolute targets with `chezmoi diff`:
 
 - `/home/vimkim/.config/my-scripts/bin/html-serve`
 - `/home/vimkim/.config/my-scripts/bin/serve-html.py`
@@ -46,7 +49,3 @@ Review and verify these absolute targets with chezmoi diff:
 `python3 -B -m unittest discover -s tests -p 'test_html_serve_migration.py' -v`
 and the daily-update suite. The migration tests use disposable homes and
 stubbed tools; they do not install a global command.
-
-The local migration does not publish a GitHub repository. Fresh-machine cloning
-requires the published vimkim/docserve repository. Repository creation and push
-remain separate user actions.

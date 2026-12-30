@@ -1,12 +1,10 @@
 README.md
 README.ko.md
 assets/readme/**
-CONTEXT.md
 GLOSSARY.md
 docs/**
 CLAUDE.md
 AGENTS.md
-nushell-clip-defect.md
 
 **/__pycache__
 

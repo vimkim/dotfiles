@@ -150,18 +150,3 @@ See [Git includes](https://git-scm.com/docs/git-config#_includes).
 | `dot_gitconfig` | `~/.gitconfig` | Shared Git settings and the local include |
 | `create_private_dot_gitconfig.local` | `~/.gitconfig.local` | Initial Git exceptions, created only if missing |
 | `private_dot_config/lazygit/config.yml` | `~/.config/lazygit/config.yml` | Current lazygit schema |
-
-## Migrate a machine to the shared and local split
-
-The former `~/.claude/dotfiles-settings.json` and `~/.codex/dotfiles.config.toml`
-are no longer managed. On each machine, before deploying:
-
-1. Back up `~/.claude/settings.json`, `~/.codex/config.toml`, and both former files.
-2. Write `~/.claude/local-settings.json` with the company entries from
-   `settings.json` and the former Claude file, and `~/.codex/local.config.toml`
-   with every `[projects.*]` table, `[hooks.state]`, and UI state from `config.toml`.
-3. Make `settings.json` and `config.toml` match their sources, so the helper
-   applies nothing over them, then run `chezmoi-apply-unmodified`.
-4. Confirm `chezmoi diff` is empty for both shared files, start each tool with
-   its shortcut, and approve the new work-tracker hook in Codex with `/hooks`.
-5. Delete the former files after both tools start cleanly.

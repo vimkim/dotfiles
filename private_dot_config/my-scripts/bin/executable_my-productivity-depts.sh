@@ -163,7 +163,7 @@ add_dependency optional file zoxide.nu "${HOME}/.zoxide.nu" "Optional Zoxide-gen
 kernel_name="$(uname -s 2>/dev/null || printf 'unknown')"
 if [[ "$kernel_name" == Linux ]]; then
   add_dependency optional command xclip xclip "Clipboard backend currently invoked by clip"
-  add_dependency misc command wl-copy wl-copy "Detected clipboard alternative; see nushell-clip-defect.md"
+  add_dependency misc command wl-copy wl-copy "Detected Wayland clipboard alternative"
 
   if grep -qi microsoft /proc/version 2>/dev/null; then
     add_dependency optional command wslpath wslpath "Windows USERPROFILE conversion under WSL"
