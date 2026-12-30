@@ -8,7 +8,7 @@
 
 <p align="center"><strong>English</strong> · <a href="./README.ko.md">한국어</a></p>
 
-Personal Linux dotfiles managed with [chezmoi](https://www.chezmoi.io/). The repository sets up Nushell, Zsh, Bash, terminal tools, custom Python and shell helpers in `~/.config/my-scripts/`, and shared configuration for Claude Code, Codex, and Gemini.
+Personal Linux dotfiles managed with [chezmoi](https://www.chezmoi.io/). The repository sets up Nushell, Zsh, Bash, terminal tools, custom Python and shell helpers in `~/.config/my-scripts/`, and shared configuration for Claude Code, Codex, and Gemini. For native Windows setups, see the sibling repository [vimkim/dotfiles-windows](https://github.com/vimkim/dotfiles-windows).
 
 ## How it works
 

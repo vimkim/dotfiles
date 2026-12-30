@@ -23,3 +23,4 @@ Use `chezmoi-apply-unmodified` for deployments. Pulling or syncing unrelated rem
 - Before codebase exploration, read `docs/agents/domain.md`.
 - For specs, tickets, or triage, use GitHub Issues in `vimkim/dotfiles`; first read `docs/agents/issue-tracker.md`.
 - When assigning triage roles, read `docs/agents/triage-labels.md`.
+- Native Windows sibling repository: `vimkim/dotfiles-windows` (`https://github.com/vimkim/dotfiles-windows`). When changing cross-platform preferences (fonts, WezTerm, Nushell, shared agent rules/settings), check whether `vimkim/dotfiles-windows` should stay aligned while keeping Linux and Windows implementations separate.

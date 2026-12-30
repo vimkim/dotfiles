@@ -8,7 +8,7 @@
 
 <p align="center"><a href="./README.md">English</a> · <strong>한국어</strong></p>
 
-[chezmoi](https://www.chezmoi.io/)로 관리하는 개인 Linux dotfiles 저장소입니다. Nushell, Zsh, Bash, 터미널 도구, `~/.config/my-scripts/` 아래 Python·셸 도우미, 그리고 Claude Code, Codex, Gemini 공용 설정을 한곳에서 배포합니다.
+[chezmoi](https://www.chezmoi.io/)로 관리하는 개인 Linux dotfiles 저장소입니다. Nushell, Zsh, Bash, 터미널 도구, `~/.config/my-scripts/` 아래 Python·셸 도우미, 그리고 Claude Code, Codex, Gemini 공용 설정을 한곳에서 배포합니다. 네이티브 Windows 환경은 자매 저장소 [vimkim/dotfiles-windows](https://github.com/vimkim/dotfiles-windows)에서 별도로 관리합니다.
 
 ## 동작 방식
 
