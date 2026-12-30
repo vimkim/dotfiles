@@ -455,9 +455,18 @@ if ! (( $+functions[_fzf_tab_complete] )); then
     zstyle ':completion:*' menu select interactive
     zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
     zstyle ':completion:*' group-name ''
-    bindkey -M menuselect '^I' menu-complete
-    bindkey -M menuselect '^[[Z' reverse-menu-complete
-    [[ -n "${terminfo[kcbt]:-}" ]] && bindkey -M menuselect "$terminfo[kcbt]" reverse-menu-complete
+    zstyle ':completion:*' group-order 'main commands' 'commands' 'subcommands'
+    zstyle ':completion:*:*:git:*' group-order \
+        'main commands' \
+        'ancillary manipulator commands' \
+        'ancillary interrogator commands' \
+        'interrogator commands' \
+        'low-level manipulator commands' \
+        'low-level interrogator commands' \
+        'low-level helper commands'
+    bindkey -M menuselect '^I' down-line-or-history
+    bindkey -M menuselect '^[[Z' up-line-or-history
+    [[ -n "${terminfo[kcbt]:-}" ]] && bindkey -M menuselect "$terminfo[kcbt]" up-line-or-history
 fi
 
 # Carapace completions (~1000 CLIs, matching nushell).

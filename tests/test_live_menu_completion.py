@@ -236,12 +236,54 @@ class ZshNativeInteractiveMenuTests(unittest.TestCase):
         # Pressing Enter accepts `branch` onto editline without executing `git branch`.
         os.write(master, b"\r")
         _drain(master, 0.35)
-        os.write(master, b"\x01printf '%s=[%s]_%s\\n' 'ZLINE' '\x05' 'ZDONE'\r")
-        line_out = _ANSI_RE.sub("", read_until(master, b"_ZDONE\r\n", timeout=6.0).decode(errors="replace"))
-        m = re.search(r"ZLINE=\[([^\r\n]*)\]_ZDONE", line_out)
-        self.assertIsNotNone(m, line_out)
-        assert m is not None
-        self.assertEqual(m.group(1), "git branch ")
+
+        def capture_zsh_line() -> str:
+            os.write(master, b"\x01printf '%s=[%s]_%s\\n' 'ZLINE' '\x05' 'ZDONE'\r")
+            line_out = _ANSI_RE.sub("", read_until(master, b"_ZDONE\r\n", timeout=6.0).decode(errors="replace"))
+            m = re.search(r"ZLINE=\[([^\r\n]*)\]_ZDONE", line_out)
+            self.assertIsNotNone(m, line_out)
+            assert m is not None
+            read_until(master, b"\x1b[?2004h", timeout=5.0)
+            return m.group(1)
+
+        self.assertEqual(capture_zsh_line(), "git branch ")
+
+        # `git checko<Tab>` prioritizes `main commands` (`checkout`) over `low-level manipulator commands` (`checkout-index`).
+        os.write(master, b"git checko\t")
+        checko_raw = read_until(master, b"interactive:", timeout=8.0) + _drain(master, 0.3)
+        checko_out = _ANSI_RE.sub("", checko_raw.decode(errors="replace"))
+        self.assertIn("Completing main commands", checko_out, checko_out)
+        self.assertIn("Completing low-level manipulator commands", checko_out, checko_out)
+        self.assertLess(
+            checko_out.index("Completing main commands"),
+            checko_out.index("Completing low-level manipulator commands"),
+            checko_out,
+        )
+        os.write(master, b"\r")
+        _drain(master, 0.3)
+        self.assertEqual(capture_zsh_line(), "git checkout ")
+
+        # Second Tab in `menuselect` moves down to `checkout-index`.
+        os.write(master, b"git checko\t")
+        read_until(master, b"interactive:", timeout=8.0)
+        _drain(master, 0.25)
+        os.write(master, b"\t")
+        _drain(master, 0.25)
+        os.write(master, b"\r")
+        _drain(master, 0.3)
+        self.assertEqual(capture_zsh_line(), "git checkout-index ")
+
+        # Tab then Shift-Tab returns to `checkout`.
+        os.write(master, b"git checko\t")
+        read_until(master, b"interactive:", timeout=8.0)
+        _drain(master, 0.25)
+        os.write(master, b"\t")
+        _drain(master, 0.25)
+        os.write(master, b"\x1b[Z")
+        _drain(master, 0.25)
+        os.write(master, b"\r")
+        _drain(master, 0.3)
+        self.assertEqual(capture_zsh_line(), "git checkout ")
 
 
 @unittest.skipUnless(
