@@ -106,18 +106,19 @@ if [ -f /etc/bashrc ]; then
     . /etc/bashrc
 fi
 
-# Minimal ble.sh for live editline + live-filtering completion menu.
-# Set BASH_DISABLE_BLESH=1 to fall back to fzf-tab / Readline.
-if [[ -z "${BASH_DISABLE_BLESH:-}" && -r "$HOME/.local/share/blesh/ble.sh" ]]; then
-    if [ -r "$HOME/.config/blesh/init.sh" ]; then
-        source -- "$HOME/.local/share/blesh/ble.sh" --noattach --rcfile "$HOME/.config/blesh/init.sh"
-    else
-        source -- "$HOME/.local/share/blesh/ble.sh" --noattach
+# Live completion toolkit (vimkim/shell-live-complete): minimal ble.sh + fzf fallback.
+_slc_dir=""
+for _slc_candidate in "${SHELL_LIVE_COMPLETE_DIR:-}" "$HOME/gh/shell-live-complete" "$HOME/.local/share/shell-live-complete"; do
+    if [ -n "$_slc_candidate" ] && [ -r "$_slc_candidate/bash/init.bash" ]; then
+        _slc_dir="$_slc_candidate"
+        break
     fi
-fi
+done
+unset _slc_candidate
 
-# Expand Bash aliases (gco, ga, gst, doc, ...) during programmable completion.
-if (( BASH_VERSINFO[0] >= 5 )); then
+if [ -n "$_slc_dir" ] && [ -r "$_slc_dir/bash/preinit.bash" ]; then
+    SHELL_LIVE_COMPLETE_DIR="$_slc_dir" . "$_slc_dir/bash/preinit.bash"
+elif (( BASH_VERSINFO[0] >= 5 )); then
     shopt -s progcomp_alias
 fi
 
@@ -130,7 +131,7 @@ alias chezd='cd ~/.local/share/chezmoi/'
 # Tab completion: list candidates on first Tab, complete common prefix first,
 # then cycle forward/backward with Tab / Shift-Tab (Alt-? still prints
 # Carapace descriptions via possible-completions).
-if [[ -z "${BLE_VERSION-}" && -t 0 ]] && [[ -o emacs || -o vi ]]; then
+if [[ -z "${BLE_VERSION-}" && -z "${_slc_dir:-}" && -t 0 ]] && [[ -o emacs || -o vi ]]; then
     bind 'set show-all-if-ambiguous on'
     bind 'set menu-complete-display-prefix on'
     bind 'set completion-ignore-case on'
@@ -370,7 +371,9 @@ fi
 # Carapace completions (~1000 CLIs, matching nushell).
 # Runs before worktrunk so `wt` keeps its own dynamic completer.
 if (( BASH_VERSINFO[0] >= 4 )) && command -v carapace >/dev/null 2>&1; then
-    if [[ -n "${BLE_VERSION-}" ]]; then
+    if [ -n "${_slc_dir:-}" ] && [ -r "$_slc_dir/bash/carapace.bash" ]; then
+        . "$_slc_dir/bash/carapace.bash"
+    elif [[ -n "${BLE_VERSION-}" ]]; then
         source <(carapace _carapace bash-ble)
     else
         source <(carapace _carapace bash)
@@ -412,9 +415,9 @@ if command -v wt >/dev/null 2>&1; then
     eval "$(command wt config shell init bash)"
 fi
 
-if [[ -n "${BLE_VERSION-}" ]]; then
+if [ -n "${_slc_dir:-}" ] && [ -r "$_slc_dir/bash/init.bash" ]; then
+    SHELL_LIVE_COMPLETE_SKIP_CARAPACE=1 . "$_slc_dir/bash/init.bash"
+elif [[ -n "${BLE_VERSION-}" ]]; then
     ble-attach
-elif [ -r "$HOME/.config/my-scripts/shell/bash-carapace-fzf.sh" ]; then
-    # Fallback interactive fzf Tab completion when ble.sh is not active.
-    . "$HOME/.config/my-scripts/shell/bash-carapace-fzf.sh"
 fi
+unset _slc_dir

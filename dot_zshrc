@@ -445,29 +445,15 @@ if ! command -v gh > /dev/null 2>&1; then
 fi
 
 
-# Native live-filtering completion menu (keeps ZLE editline while filtering
-# Carapace candidates as you type; runs after oh-my-zsh/sheldon so nothing
-# overrides menu style).
-if ! (( $+functions[_fzf_tab_complete] )); then
-    zmodload -i zsh/complist
-    setopt MENU_COMPLETE
-    zstyle ':completion:*:*:*:*:*' menu select interactive
-    zstyle ':completion:*' menu select interactive
-    zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
-    zstyle ':completion:*' group-name ''
-    zstyle ':completion:*' group-order 'main commands' 'commands' 'subcommands'
-    zstyle ':completion:*:*:git:*' group-order \
-        'main commands' \
-        'ancillary manipulator commands' \
-        'ancillary interrogator commands' \
-        'interrogator commands' \
-        'low-level manipulator commands' \
-        'low-level interrogator commands' \
-        'low-level helper commands'
-    bindkey -M menuselect '^I' down-line-or-history
-    bindkey -M menuselect '^[[Z' up-line-or-history
-    [[ -n "${terminfo[kcbt]:-}" ]] && bindkey -M menuselect "$terminfo[kcbt]" up-line-or-history
-fi
+# Native live-filtering completion menu via shell-live-complete (uses
+# dot_zshrc's cached Carapace init below).
+for _slc_dir in "${SHELL_LIVE_COMPLETE_DIR:-}" "$HOME/gh/shell-live-complete" "$HOME/.local/share/shell-live-complete"; do
+    if [[ -n "$_slc_dir" && -r "$_slc_dir/zsh/init.zsh" ]]; then
+        SHELL_LIVE_COMPLETE_SKIP_CARAPACE=1 source "$_slc_dir/zsh/init.zsh"
+        break
+    fi
+done
+unset _slc_dir
 
 # Carapace completions (~1000 CLIs, matching nushell).
 # Runs after sheldon (so fzf-tab detection works) and before worktrunk (so `wt` keeps its own completer).

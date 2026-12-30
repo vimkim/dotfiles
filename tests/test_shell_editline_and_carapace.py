@@ -277,6 +277,70 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
         second_tab = read_until(master, b"ck-attr", timeout=5.0).decode(errors="replace")
         self.assertIn("ck-attr", second_tab, second_tab)
 
+    @unittest.skipUnless(
+        shutil.which("carapace") and Path("/home/vimkim/gh/shell-live-complete/bash/init.bash").is_file(),
+        "requires carapace and /home/vimkim/gh/shell-live-complete",
+    )
+    def test_dotfiles_integrate_with_shell_live_complete(self) -> None:
+        has_wt = bool(shutil.which("wt"))
+        slc_dir = "/home/vimkim/gh/shell-live-complete"
+
+        if shutil.which("zsh"):
+            with self.subTest(shell="zsh"):
+                env = {
+                    **os.environ,
+                    "HOME": str(self.home),
+                    "ZDOTDIR": str(self.home),
+                    "TERM": "xterm-256color",
+                    "DISABLE_AUTO_UPDATE": "true",
+                    "SHELL_LIVE_COMPLETE_DIR": slc_dir,
+                }
+                master, _ = self._spawn_pty_shell([shutil.which("zsh") or "zsh", "-i"], env, self.root)
+                read_until(master, b"\x1b[?2004h", timeout=8.0)
+                probe = (
+                    b'print -r -- "FZF_TAB=$+functions[_fzf_tab_complete]"; '
+                    b'zstyle -L ":completion:*:*:*:*:*" menu; '
+                    b'print -r -- "git=$_comps[git]"; '
+                    + (b'print -r -- "wt=$_comps[wt]"; ' if has_wt else b"")
+                    + b'printf "SLC_ZSH_%s\\n" "OK"\r'
+                )
+                os.write(master, probe)
+                out = read_until(master, b"SLC_ZSH_OK", timeout=10.0).decode(errors="replace")
+                self.assertIn("SLC_ZSH_OK", out, out)
+                self.assertIn("FZF_TAB=0", out, out)
+                self.assertIn("menu select interactive", out, out)
+                self.assertIn("git=_carapace_completer", out, out)
+                if has_wt:
+                    self.assertIn("wt=_wt_lazy_complete", out, out)
+
+        if shutil.which("bash") and shutil.which("fzf"):
+            with self.subTest(shell="bash-fzf"):
+                env = {
+                    **os.environ,
+                    "HOME": str(self.home),
+                    "TERM": "xterm-256color",
+                    "BASH_DISABLE_BLESH": "1",
+                    "SHELL_LIVE_COMPLETE_DIR": slc_dir,
+                }
+                master, _ = self._spawn_pty_shell(
+                    [shutil.which("bash") or "bash", "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
+                    env,
+                    self.root,
+                )
+                read_until(master, b"\x1b[?2004h", timeout=8.0)
+                probe = (
+                    b'complete -p git; '
+                    + (b'complete -p wt; ' if has_wt else b"")
+                    + b'bind -X; printf "SLC_BASH_%s\\n" "OK"\r'
+                )
+                os.write(master, probe)
+                out = read_until(master, b"SLC_BASH_OK", timeout=10.0).decode(errors="replace")
+                self.assertIn("SLC_BASH_OK", out, out)
+                self.assertIn("_carapace_completer", out, out)
+                self.assertIn("_slc_bash_fzf_tab_complete", out, out)
+                if has_wt:
+                    self.assertIn("_wt_lazy_complete", out, out)
+
 
 if __name__ == "__main__":
     unittest.main()

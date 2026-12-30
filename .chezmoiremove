@@ -20,3 +20,8 @@
 
 # Renamed to nvim-light (shared across nu, bash, and zsh Ctrl-O editline).
 .config/my-scripts/bin/nvim-nu.sh
+
+# Extracted to https://github.com/vimkim/shell-live-complete
+.config/blesh/init.sh
+.config/my-scripts/bin/carapace-fzf-complete
+.config/my-scripts/shell/bash-carapace-fzf.sh
