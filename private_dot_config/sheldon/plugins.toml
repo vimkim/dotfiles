@@ -14,10 +14,8 @@ shell = "zsh"
 
 [plugins]
 
-# Disabled in favor of native zsh/complist `menu select interactive` (keeps
-# the live ZLE editline while filtering Carapace candidates as you type).
-# [plugins.fzf-tab]
-# github = "Aloxaf/fzf-tab"
+[plugins.fzf-tab]
+github = "Aloxaf/fzf-tab"
 
 [plugins.zsh-autosuggestions]
 github = "zsh-users/zsh-autosuggestions"

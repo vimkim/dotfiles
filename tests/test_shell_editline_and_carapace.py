@@ -400,6 +400,13 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
             },
         )
 
+    def test_sheldon_plugins_toml_enables_fzf_tab(self) -> None:
+        import tomllib
+
+        plugins_path = REPO / "private_dot_config/sheldon/plugins.toml"
+        data = tomllib.loads(plugins_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["plugins"]["fzf-tab"], {"github": "Aloxaf/fzf-tab"})
+
 
 if __name__ == "__main__":
     unittest.main()
