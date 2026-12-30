@@ -290,6 +290,8 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                 env = {
                     **os.environ,
                     "HOME": str(self.home),
+                    "XDG_CONFIG_HOME": str(self.home / ".config"),
+                    "XDG_DATA_HOME": str(self.home / ".local/share"),
                     "ZDOTDIR": str(self.home),
                     "TERM": "xterm-256color",
                     "DISABLE_AUTO_UPDATE": "true",
@@ -298,7 +300,7 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                 master, _ = self._spawn_pty_shell([shutil.which("zsh") or "zsh", "-i"], env, self.root)
                 read_until(master, b"\x1b[?2004h", timeout=8.0)
                 probe = (
-                    b'print -r -- "FZF_TAB=$+functions[_fzf_tab_complete]"; '
+                    b'print -r -- "FZF_TAB=$(( $+functions[fzf-tab-complete] || $+functions[_fzf_tab_complete] ))"; '
                     b'zstyle -L ":completion:*:*:*:*:*" menu; '
                     b'print -r -- "git=$_comps[git]"; '
                     + (b'print -r -- "wt=$_comps[wt]"; ' if has_wt else b"")
@@ -406,6 +408,49 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
         plugins_path = REPO / "private_dot_config/sheldon/plugins.toml"
         data = tomllib.loads(plugins_path.read_text(encoding="utf-8"))
         self.assertEqual(data["plugins"]["fzf-tab"], {"github": "Aloxaf/fzf-tab"})
+
+    @unittest.skipUnless(
+        shutil.which("zsh") and shutil.which("carapace") and Path("/home/vimkim/gh/shell-live-complete/zsh/init.zsh").is_file(),
+        "requires zsh, carapace, and /home/vimkim/gh/shell-live-complete",
+    )
+    def test_zsh_detects_fzf_tab_complete_for_carapace_and_skips_complist(self) -> None:
+        fake_sheldon = self.bin / "sheldon"
+        fake_sheldon.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = "source" ]; then\n'
+            '  printf "fzf-tab-complete() { :; }\\n"\n'
+            "fi\n"
+        )
+        fake_sheldon.chmod(0o755)
+        plugins_toml = self.home / ".config/sheldon/plugins.toml"
+        plugins_toml.parent.mkdir(parents=True, exist_ok=True)
+        plugins_toml.write_text('[plugins.fzf-tab]\ngithub = "Aloxaf/fzf-tab"\n')
+
+        env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.home / ".config"),
+            "XDG_DATA_HOME": str(self.home / ".local/share"),
+            "ZDOTDIR": str(self.home),
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "TERM": "xterm-256color",
+            "DISABLE_AUTO_UPDATE": "true",
+            "SHELL_LIVE_COMPLETE_DIR": "/home/vimkim/gh/shell-live-complete",
+        }
+        master, _ = self._spawn_pty_shell([shutil.which("zsh") or "zsh", "-i"], env, self.root)
+        read_until(master, b"\x1b[?2004h", timeout=8.0)
+        os.write(
+            master,
+            b'print -r -- "FZF_TAB=$+functions[fzf-tab-complete]"; '
+            b'zstyle -L ":completion:*:descriptions" format; '
+            b'zstyle -L ":completion:*" menu; '
+            b'printf "FT_DET_%s\\n" "OK"\r',
+        )
+        out = read_until(master, b"FT_DET_OK", timeout=10.0).decode(errors="replace")
+        self.assertIn("FT_DET_OK", out, out)
+        self.assertIn("FZF_TAB=1", out, out)
+        self.assertIn("zstyle ':completion:*:descriptions' format '[%d]'", out, out)
+        self.assertNotIn("menu select interactive", out, out)
 
 
 if __name__ == "__main__":

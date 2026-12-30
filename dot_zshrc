@@ -444,7 +444,7 @@ unset _slc_dir
 # Carapace completions (~1000 CLIs, matching nushell).
 # Runs after sheldon (so fzf-tab detection works) and before worktrunk (so `wt` keeps its own completer).
 if (( $+commands[carapace] )); then
-    if (( $+functions[_fzf_tab_complete] )); then
+    if (( $+functions[fzf-tab-complete] || $+functions[_fzf_tab_complete] )); then
         zstyle ':completion:*:descriptions' format '[%d]'
     else
         zstyle ':completion:*' format $'\e[2;37mCompleting %d\e[m'
