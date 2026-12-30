@@ -105,6 +105,14 @@ fi
 if [ -f /etc/bashrc ]; then
     . /etc/bashrc
 fi
+# /etc/bashrc sets a PROMPT_COMMAND that writes OSC title sequences to stdout,
+# which corrupts ble.sh's read -e wrapper ($(ble/builtin/read/.loop)). Route it
+# directly to /dev/tty instead of stdout when writable.
+case "${PROMPT_COMMAND:-}" in
+    'printf "\033]0;'*|'printf "\033k'*)
+        PROMPT_COMMAND="[ -w /dev/tty ] && { ${PROMPT_COMMAND}; } >/dev/tty 2>/dev/null || :"
+        ;;
+esac
 
 # Live completion toolkit (vimkim/shell-live-complete): minimal ble.sh + fzf fallback.
 _slc_dir=""

@@ -322,6 +322,72 @@ class ShellProductivityTests(unittest.TestCase):
         output = until(b"READY> ")
         self.assertIn(b"STATUS=1", output)
 
+    @unittest.skipUnless(
+        shutil.which("bash")
+        and Path("/home/vimkim/.local/share/blesh/ble.sh").is_file()
+        and Path("/home/vimkim/gh/shell-live-complete/bash/init.bash").is_file(),
+        "requires bash, ble.sh, and shell-live-complete",
+    )
+    def test_bash_blesh_recipe_preloads_editline_and_guards_osc_prompt(self):
+        self.install_recipe_picker()
+        (self.home / ".config/my-scripts/shell").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SOURCE, self.home / ".config/my-scripts/shell/productivity.sh")
+        shutil.copyfile(REPO / "dot_bashrc", self.home / ".bashrc")
+
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        env = {
+            **self.env,
+            "TERM": "xterm-256color",
+            "BASH_FULL_INIT": "1",
+            "SHELL_LIVE_COMPLETE_DIR": "/home/vimkim/gh/shell-live-complete",
+            "SHELL_LIVE_COMPLETE_BLESH": "/home/vimkim/.local/share/blesh/ble.sh",
+        }
+        env.pop("BASH_DISABLE_BLESH", None)
+        process = subprocess.Popen(
+            ["bash", "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            cwd=self.data,
+            env=env,
+            start_new_session=True,
+        )
+        os.close(slave)
+        self.addCleanup(process.wait, timeout=5)
+        self.addCleanup(process.kill)
+
+        def until(marker, timeout=8.0):
+            output = b""
+            deadline = time.monotonic() + timeout
+            while marker not in output and time.monotonic() < deadline:
+                if select.select([master], [], [], 0.1)[0]:
+                    output += os.read(master, 65536)
+            self.assertIn(marker, output, output.decode(errors="replace"))
+            return output
+
+        until(b"\x1b[?2004h")
+        os.write(master, b"n\r")
+        output = until(b"just build")
+        self.assertNotIn(b'["build"]', output)
+        self.assertNotIn(b"__ble_input", output)
+        self.assertNotIn(b"No such file or directory", output)
+
+        os.write(master, b" extra\r")
+        output = until(b'["build", "extra"]')
+        self.assertNotIn(b"__ble_input", output)
+        until(b"\x1b[?2004h")
+
+        os.write(master, b"history 2\r")
+        output = until(b"just build extra")
+        self.assertIn(b"just build extra", output)
+
+        os.write(master, b"false\r")
+        until(b"\x1b[?2004h")
+        os.write(master, b'printf "STATUS=%s\\n" "$?"\r')
+        output = until(b"STATUS=1")
+        self.assertIn(b"STATUS=1", output)
+
 
 if __name__ == "__main__":
     unittest.main()
