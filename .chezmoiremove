@@ -57,3 +57,8 @@ useful-patch/github-font-to-maple-mono.css
 .config/my-scripts/bin/my-nix-install.sh
 .config/my-scripts/bin/stowify.sh
 .config/my-scripts/bin/cubrid-pr-check.sh
+
+# Replaced by https://github.com/vimkim/colemak-hangul-linux
+.config/xkb/symbols/colemakp
+.local/bin/install-colemakp
+.config/my-scripts/bin/diff-xkb.sh

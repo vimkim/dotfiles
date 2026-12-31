@@ -218,7 +218,7 @@ daily-update --reset                            # 오늘 완료 기록을 지워
 - [Herdr 주의 집중 탐색](docs/herdr-attention.md): `Alt+u`/`Alt+o` 워크스페이스 탐색(`herdr-attention`) 및 `hc-*` / `hc-tui` 도우미 안내.
 - [Herdr 탭 에이전트 표시](docs/herdr-tab-status.md): 탭 상태 마커와 업데이터 제어 설명.
 - `Alt+C`는 현재 Space 바로 아래에 새 Space를 만들고, `Alt+Shift+C`는 [`vimkim/herdr-next-to-current`](https://github.com/vimkim/herdr-next-to-current)로 순서를 바꿉니다(Python 3.11+ `curses`, Herdr **0.9.3 또는 0.9.5 서버, 프로토콜 22**).
-- [Colemak 프로그래머 레이아웃 설치](docs/colemakp.md): 선택형 KDE Wayland XKB 레이아웃.
+- [vimkim/colemak-hangul-linux](https://github.com/vimkim/colemak-hangul-linux): 기존 단독 `colemakp` XKB 워크어라운드를 대체하는 Colemak/Colemakp + 한글 두벌식(`Right Alt` 전환) 설정 도구.
 
 <details>
 <summary>선택 사항: X11 포워딩</summary>
@@ -244,7 +244,7 @@ X11UseLocalhost yes
 | chezmoi 및 에이전트 설정 | [chezmoi-apply-unmodified](docs/chezmoi-apply-unmodified.md) · [writable-agent-configs](docs/writable-agent-configs.md) · [claude-account](docs/claude-account.md) · [daily-update](docs/daily-update.md) |
 | 탐색 및 목록 도우미 | [directory-picker](docs/directory-picker.md) · [directory-bookmark](docs/directory-bookmark.md) · [directory-history](docs/directory-history.md) · [ls-helper-family](docs/ls-helper-family.md) · [dirpick](docs/dirpick.md) |
 | GitHub 및 문서 뷰어 | [prv](docs/prv.md) · [gh-html](docs/gh-html.md) · [serve-html](docs/serve-html.md) |
-| 터미널 및 데스크톱 | [herdr-attention](docs/herdr-attention.md) · [herdr-tab-status](docs/herdr-tab-status.md) · [wezterm-fedora](docs/wezterm-fedora.md) · [colemakp](docs/colemakp.md) · [maple-mono-nerd-font](docs/maple-mono-nerd-font.md) |
+| 터미널 및 데스크톱 | [herdr-attention](docs/herdr-attention.md) · [herdr-tab-status](docs/herdr-tab-status.md) · [wezterm-fedora](docs/wezterm-fedora.md) · [maple-mono-nerd-font](docs/maple-mono-nerd-font.md) |
 | 에이전트 워크플로 | [domain](docs/agents/domain.md) · [issue-tracker](docs/agents/issue-tracker.md) · [triage-labels](docs/agents/triage-labels.md) |
 
 ## 개발과 라이선스

@@ -218,7 +218,7 @@ Interactive `config.nu` and `.zshrc` call `daily-update --remind`, printing pend
 - [Herdr attention navigation](docs/herdr-attention.md) documents `Alt+u`/`Alt+o` workspace attention navigation (`herdr-attention`) alongside `hc-*` / `hc-tui` helpers.
 - [Herdr tab agent indicators](docs/herdr-tab-status.md) documents tab markers and updater controls.
 - `Alt+C` creates a Space below the current one and `Alt+Shift+C` reorders Spaces using [`vimkim/herdr-next-to-current`](https://github.com/vimkim/herdr-next-to-current) (Python 3.11+ with `curses`, Herdr **0.9.3 or 0.9.5 server, protocol 22**).
-- [Installing the Colemak Programmer Layout](docs/colemakp.md) covers the optional KDE Wayland XKB layout.
+- [vimkim/colemak-hangul-linux](https://github.com/vimkim/colemak-hangul-linux) replaces the retired standalone `colemakp` XKB layout with Colemak/Colemakp + Korean Dubeolsik (`Right Alt` toggle).
 
 <details>
 <summary>Optional: X11 forwarding</summary>
@@ -244,7 +244,7 @@ X11UseLocalhost yes
 | Chezmoi & agent configs | [chezmoi-apply-unmodified](docs/chezmoi-apply-unmodified.md) · [writable-agent-configs](docs/writable-agent-configs.md) · [claude-account](docs/claude-account.md) · [daily-update](docs/daily-update.md) |
 | Navigation & listings | [directory-picker](docs/directory-picker.md) · [directory-bookmark](docs/directory-bookmark.md) · [directory-history](docs/directory-history.md) · [ls-helper-family](docs/ls-helper-family.md) · [dirpick](docs/dirpick.md) |
 | GitHub & viewing | [prv](docs/prv.md) · [gh-html](docs/gh-html.md) · [serve-html](docs/serve-html.md) |
-| Terminals & desktop | [herdr-attention](docs/herdr-attention.md) · [herdr-tab-status](docs/herdr-tab-status.md) · [wezterm-fedora](docs/wezterm-fedora.md) · [colemakp](docs/colemakp.md) · [maple-mono-nerd-font](docs/maple-mono-nerd-font.md) |
+| Terminals & desktop | [herdr-attention](docs/herdr-attention.md) · [herdr-tab-status](docs/herdr-tab-status.md) · [wezterm-fedora](docs/wezterm-fedora.md) · [maple-mono-nerd-font](docs/maple-mono-nerd-font.md) |
 | Agent workflows | [domain](docs/agents/domain.md) · [issue-tracker](docs/agents/issue-tracker.md) · [triage-labels](docs/agents/triage-labels.md) |
 
 ## Development and license

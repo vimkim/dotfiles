@@ -1,6 +1,6 @@
 [Layout]
-LayoutList=colemakp
+LayoutList=colemak_hangul
 Options=ctrl:nocaps
 ResetOldOptions=true
 Use=true
-VariantList=
+VariantList=colemakp
