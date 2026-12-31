@@ -65,3 +65,6 @@ useful-patch/github-font-to-maple-mono.css
 
 # Retired inshellisense config (unused).
 .config/inshellisense/rc.toml
+
+# Retired sheldon plugin manager (replaced by chezmoi externals in ~/.local/share/zsh/plugins).
+.config/sheldon/plugins.toml

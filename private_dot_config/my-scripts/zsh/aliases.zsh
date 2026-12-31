@@ -460,7 +460,6 @@ alias gdc='git diff --cached'
 
 ## git log
 export GIT_PRETTY_FORMAT='%C(auto)%h %C(magenta)%as%C(reset) %C(blue)%an%C(reset)%C(auto)%d %s %C(black)%C(bold)%cr%Creset'
-export FORGIT_LOG_FORMAT=$GIT_PRETTY_FORMAT
 
 export GL_OPS_DEFAULT=(--graph --oneline --color --date-order)
 export GL_OPS=''

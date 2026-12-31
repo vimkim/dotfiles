@@ -405,37 +405,65 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
         self.assertIn("_carapace_completer", res.stdout, res.stdout)
         self.assertIn("RESOURCE=0", res.stdout, res.stdout)
 
-    def test_sheldon_plugins_toml_enables_fzf_tab(self) -> None:
+    def test_chezmoiexternal_declares_core_zsh_plugins(self) -> None:
         import tomllib
 
-        plugins_path = REPO / "private_dot_config/sheldon/plugins.toml"
-        data = tomllib.loads(plugins_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["plugins"]["fzf-tab"], {"github": "Aloxaf/fzf-tab"})
+        self.assertFalse((REPO / "private_dot_config/sheldon/plugins.toml").exists())
+        chezmoiremove = (REPO / ".chezmoiremove").read_text(encoding="utf-8")
+        self.assertIn(".config/sheldon/plugins.toml", chezmoiremove)
+
+        externals_path = REPO / ".chezmoiexternal.toml"
+        data = tomllib.loads(externals_path.read_text(encoding="utf-8"))
+
+        fzf_tab = data[".local/share/zsh/plugins/fzf-tab"]
+        self.assertEqual(fzf_tab["type"], "archive")
+        self.assertIn("Aloxaf/fzf-tab", fzf_tab["url"])
+        self.assertTrue(fzf_tab.get("refreshPeriod"))
+
+        autosuggest = data[".local/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"]
+        self.assertEqual(autosuggest["type"], "file")
+        self.assertIn("zsh-users/zsh-autosuggestions", autosuggest["url"])
+        self.assertTrue(autosuggest.get("refreshPeriod"))
+
+        highlighting = data[".local/share/zsh/plugins/zsh-syntax-highlighting"]
+        self.assertEqual(highlighting["type"], "archive")
+        self.assertIn("zsh-users/zsh-syntax-highlighting", highlighting["url"])
+        self.assertTrue(highlighting.get("refreshPeriod"))
 
     @unittest.skipUnless(
         shutil.which("zsh") and shutil.which("carapace"),
         "requires zsh and carapace",
     )
-    def test_zsh_detects_fzf_tab_complete_for_carapace_format(self) -> None:
-        fake_sheldon = self.bin / "sheldon"
-        fake_sheldon.write_text(
-            "#!/bin/sh\n"
-            'if [ "$1" = "source" ]; then\n'
-            '  printf "fzf-tab-complete() { :; }\\n"\n'
-            "fi\n"
+    def test_zsh_loads_core_plugins_and_detects_fzf_tab_for_carapace(self) -> None:
+        plugins_dir = self.home / ".local/share/zsh/plugins"
+        (plugins_dir / "fzf-tab").mkdir(parents=True, exist_ok=True)
+        (plugins_dir / "zsh-autosuggestions").mkdir(parents=True, exist_ok=True)
+        (plugins_dir / "zsh-syntax-highlighting").mkdir(parents=True, exist_ok=True)
+
+        (plugins_dir / "fzf-tab/fzf-tab.plugin.zsh").write_text(
+            "typeset -ga _test_plugin_order\n"
+            "fzf-tab-complete() { :; }\n"
+            "_test_plugin_order+=(fzf-tab)\n",
+            encoding="utf-8",
         )
-        fake_sheldon.chmod(0o755)
-        plugins_toml = self.home / ".config/sheldon/plugins.toml"
-        plugins_toml.parent.mkdir(parents=True, exist_ok=True)
-        plugins_toml.write_text('[plugins.fzf-tab]\ngithub = "Aloxaf/fzf-tab"\n')
+        (plugins_dir / "zsh-autosuggestions/zsh-autosuggestions.zsh").write_text(
+            "autosuggest-accept() { :; }\n"
+            "zle -N autosuggest-accept\n"
+            "_test_plugin_order+=(autosuggestions)\n",
+            encoding="utf-8",
+        )
+        (plugins_dir / "zsh-syntax-highlighting/zsh-syntax-highlighting.zsh").write_text(
+            "if (( $+functions[_productivity_edit_command] )); then\n"
+            "  ZSH_HIGHLIGHT_STUB=1\n"
+            "fi\n"
+            "_test_plugin_order+=(syntax-highlighting)\n",
+            encoding="utf-8",
+        )
 
         env = {
             **os.environ,
             "HOME": str(self.home),
-            "XDG_CONFIG_HOME": str(self.home / ".config"),
-            "XDG_DATA_HOME": str(self.home / ".local/share"),
             "ZDOTDIR": str(self.home),
-            "PATH": f"{self.bin}:{os.environ['PATH']}",
             "TERM": "xterm-256color",
             "DISABLE_AUTO_UPDATE": "true",
         }
@@ -445,14 +473,42 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
             master,
             b'print -r -- "FZF_TAB=$+functions[fzf-tab-complete]"; '
             b'zstyle -L ":completion:*:descriptions" format; '
-            b'zstyle -L ":completion:*" menu; '
+            b'bindkey "^ "; '
+            b'print -r -- "ORDER=${(j:,:)_test_plugin_order}"; '
+            b'print -r -- "HL=$ZSH_HIGHLIGHT_STUB"; '
             b'printf "FT_DET_%s\\n" "OK"\r',
         )
         out = read_until(master, b"FT_DET_OK", timeout=10.0).decode(errors="replace")
         self.assertIn("FT_DET_OK", out, out)
         self.assertIn("FZF_TAB=1", out, out)
         self.assertIn("zstyle ':completion:*:descriptions' format '[%d]'", out, out)
-        self.assertNotIn("menu select interactive", out, out)
+        self.assertIn("autosuggest-accept", out, out)
+        self.assertIn("ORDER=fzf-tab,autosuggestions,syntax-highlighting", out, out)
+        self.assertIn("HL=1", out, out)
+        self.assertNotIn("zshrc: warning:", out, out)
+
+    @unittest.skipUnless(shutil.which("zsh"), "requires zsh")
+    def test_zsh_warns_when_core_plugins_missing(self) -> None:
+        env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "ZDOTDIR": str(self.home),
+            "TERM": "xterm-256color",
+            "DISABLE_AUTO_UPDATE": "true",
+        }
+        res = subprocess.run(
+            [shutil.which("zsh") or "zsh", "-i", "-c", 'printf "INIT_%s\\n" "OK"'],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("INIT_OK", res.stdout, res.stdout)
+        for name in ("fzf-tab", "zsh-autosuggestions", "zsh-syntax-highlighting"):
+            self.assertIn(f"zshrc: warning: {name} not installed", res.stderr, res.stderr)
+        self.assertIn("chezmoi apply ~/.local/share/zsh/plugins", res.stderr, res.stderr)
 
 
 if __name__ == "__main__":

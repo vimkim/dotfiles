@@ -345,58 +345,30 @@ _cached_source direnv 'direnv hook zsh'
 
 
 
-# In order to use grc (generic colorizer), change forgit alias.
-# This must come before eval sheldon.
-export forgit_revert_commit='grcm'
+# Zsh plugins managed by chezmoi (.chezmoiexternal.toml) under ~/.local/share/zsh/plugins.
+_zsh_plugins_dir="${ZSH_PLUGINS_DIR:-$HOME/.local/share/zsh/plugins}"
+_source_zsh_plugin() {
+    local name="$1"
+    local entry="$_zsh_plugins_dir/$2"
+    if [[ -r "$entry" ]]; then
+        source "$entry"
+    else
+        print -u2 -- "zshrc: warning: $name not installed at $entry (run: chezmoi apply ~/.local/share/zsh/plugins)"
+        return 1
+    fi
+}
 
-# sheldon
-# https://github.com/rossmacarthur/sheldon
-# curl --proto '=https' -fLsS https://rossmacarthur.github.io/install/crate.sh \
-    # | bash -s -- --repo rossmacarthur/sheldon --to ~/.local/bin
-if (( $+commands[sheldon] )); then
-    _cached_source sheldon 'sheldon source' "$HOME/.config/sheldon/plugins.toml"
-    _cached_source sheldon-comp 'sheldon completions --shell zsh'
+# fzf-tab must load after compinit and before widget-wrapping plugins and carapace.
+_source_zsh_plugin fzf-tab fzf-tab/fzf-tab.plugin.zsh
+
+# zsh-autosuggestions
+if _source_zsh_plugin zsh-autosuggestions zsh-autosuggestions/zsh-autosuggestions.zsh; then
+    bindkey '^ ' autosuggest-accept
 fi
-
-# forgit, installed by sheldon
-# required to copy hash to clipboard using forgit
-export FORGIT_COPY_CMD='clip'
-# after `forgit` was loaded.
-# must be after plugin manager, such as sheldon
-export PATH="$PATH:$FORGIT_INSTALL_DIR/bin"
-# required for delta to make it show diff in full width
-export COLUMNS
-export FZF_PREVIEW_COLUMNS
-export FORGIT_PAGER='delta --side-by-side -w ${FZF_PREVIEW_COLUMNS:-$COLUMNS}'
-# git forgit log --all shows graph edges the wrong way
-# https://github.com/wfxr/forgit/issues/71#issuecomment-627997261
-export FORGIT_LOG_FZF_OPTS='--reverse'
-export FORGIT_FZF_DEFAULT_OPTS="
---exact
---border
---cycle
---reverse
---height '80%'
-"
-
-
-# zsh-autosuggest
-bindkey '^ ' autosuggest-accept
-
-
-# # zsh-autocomplete, installed by sheldon
-# bindkey '^I' menu-select
-# bindkey "$terminfo[kcbt]" menu-select
-# bindkey -M menuselect '^I' menu-complete
-# bindkey -M menuselect "$terminfo[kcbt]" reverse-menu-complete
-# # Enable recent file sorting in completions
-# zstyle ':completion:*' file-sort modification
-# zstyle ':completion:*' group-name ''
-# zstyle ':completion:*' menu select
 
 
 # atuin
-# must be below sheldon, due to conflict with autocomplete
+# must be below fzf-tab
 # https://docs.atuin.sh/guide/basic-usage
 # curl --proto '=https' --tlsv1.2 -LsSf https://setup.atuin.sh | sh
 #. "$HOME/.atuin/bin/env"
@@ -432,7 +404,7 @@ fi
 
 
 # Carapace completions (~1000 CLIs, matching nushell).
-# Runs after sheldon (so fzf-tab detection works) and before worktrunk (so `wt` keeps its own completer).
+# Runs after fzf-tab (so fzf-tab detection works) and before worktrunk (so `wt` keeps its own completer).
 if (( $+commands[carapace] )); then
     if (( $+functions[fzf-tab-complete] || $+functions[_fzf_tab_complete] )); then
         zstyle ':completion:*:descriptions' format '[%d]'
@@ -487,5 +459,10 @@ fi
 if command -v wt >/dev/null 2>&1; then
     eval "$(command wt config shell init zsh)"
 fi
+
+# zsh-syntax-highlighting must be sourced last so it wraps all ZLE widgets.
+_source_zsh_plugin zsh-syntax-highlighting zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+unset _zsh_plugins_dir
+unfunction _source_zsh_plugin
 
 # zprof

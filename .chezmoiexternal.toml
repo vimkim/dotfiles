@@ -1,0 +1,27 @@
+[".local/share/zsh/plugins/fzf-tab"]
+type = "archive"
+url = "https://github.com/Aloxaf/fzf-tab/archive/refs/heads/master.tar.gz"
+stripComponents = 1
+refreshPeriod = "168h"
+include = [
+    "*/fzf-tab.plugin.zsh",
+    "*/fzf-tab.zsh",
+    "*/lib/**",
+]
+
+[".local/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"]
+type = "file"
+url = "https://raw.githubusercontent.com/zsh-users/zsh-autosuggestions/master/zsh-autosuggestions.zsh"
+refreshPeriod = "168h"
+
+[".local/share/zsh/plugins/zsh-syntax-highlighting"]
+type = "archive"
+url = "https://github.com/zsh-users/zsh-syntax-highlighting/archive/refs/heads/master.tar.gz"
+stripComponents = 1
+refreshPeriod = "168h"
+include = [
+    "*/.version",
+    "*/.revision-hash",
+    "*/zsh-syntax-highlighting.zsh",
+    "*/highlighters/*/*-highlighter.zsh",
+]
