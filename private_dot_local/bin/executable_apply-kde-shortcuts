@@ -150,7 +150,18 @@ def apply_all(
         ]
     )
 
-    existing_rules = run_cmd(
+    existing_order = run_cmd(
+        [
+            "kreadconfig6",
+            "--file",
+            "kwinrulesrc",
+            "--group",
+            "General",
+            "--key",
+            "Order",
+        ]
+    ).stdout.strip()
+    existing_legacy = run_cmd(
         [
             "kreadconfig6",
             "--file",
@@ -161,7 +172,10 @@ def apply_all(
             "rules",
         ]
     ).stdout.strip()
-    merged_rules = merge_rule_ids(existing_rules, [rule_id for rule_id, _ in WINDOW_RULES])
+    merged_rules = merge_rule_ids(
+        f"{existing_order},{existing_legacy}",
+        [rule_id for rule_id, _ in WINDOW_RULES],
+    )
     run_cmd(
         [
             "kwriteconfig6",
@@ -170,10 +184,23 @@ def apply_all(
             "--group",
             "General",
             "--key",
-            "rules",
+            "Order",
             merged_rules,
         ]
     )
+    if existing_legacy:
+        run_cmd(
+            [
+                "kwriteconfig6",
+                "--file",
+                "kwinrulesrc",
+                "--group",
+                "General",
+                "--key",
+                "rules",
+                "--delete",
+            ]
+        )
     for rule_id, entries in WINDOW_RULES:
         for key, value in entries:
             run_cmd(

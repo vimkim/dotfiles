@@ -46,15 +46,22 @@ class ApplyKdeShortcutsTests(unittest.TestCase):
             "existing-1,wezterm-maximize,existing-2,ghostty-maximize",
         )
 
-    def _run_apply_with_loaded_state(self, is_loaded: str) -> list[list[str]]:
+    def _run_apply_with_loaded_state(
+        self,
+        is_loaded: str,
+        existing_order: str = "custom-order",
+        existing_legacy: str = "",
+    ) -> list[list[str]]:
         calls: list[list[str]] = []
 
         def fake_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
             cmd_list = list(cmd)
             calls.append(cmd_list)
             stdout = ""
-            if cmd_list[:4] == ["kreadconfig6", "--file", "kwinrulesrc", "--group"]:
-                stdout = "custom-rule\n"
+            if cmd_list == ["kreadconfig6", "--file", "kwinrulesrc", "--group", "General", "--key", "Order"]:
+                stdout = f"{existing_order}\n" if existing_order else ""
+            elif cmd_list == ["kreadconfig6", "--file", "kwinrulesrc", "--group", "General", "--key", "rules"]:
+                stdout = f"{existing_legacy}\n" if existing_legacy else ""
             elif "org.kde.kwin.Scripting.isScriptLoaded" in cmd_list:
                 stdout = f"{is_loaded}\n"
             return subprocess.CompletedProcess(cmd_list, 0, stdout=stdout, stderr="")
@@ -73,7 +80,7 @@ class ApplyKdeShortcutsTests(unittest.TestCase):
         return calls
 
     def test_apply_all_loads_script_when_not_loaded(self) -> None:
-        calls = self._run_apply_with_loaded_state("false")
+        calls = self._run_apply_with_loaded_state("false", existing_order="custom-order", existing_legacy="")
         self.assertIn(
             [
                 "busctl",
@@ -130,8 +137,21 @@ class ApplyKdeShortcutsTests(unittest.TestCase):
                 "--group",
                 "General",
                 "--key",
+                "Order",
+                "custom-order,wezterm-maximize,ghostty-maximize",
+            ],
+            calls,
+        )
+        self.assertNotIn(
+            [
+                "kwriteconfig6",
+                "--file",
+                "kwinrulesrc",
+                "--group",
+                "General",
+                "--key",
                 "rules",
-                "custom-rule,wezterm-maximize,ghostty-maximize",
+                "--delete",
             ],
             calls,
         )
@@ -164,6 +184,39 @@ class ApplyKdeShortcutsTests(unittest.TestCase):
                 "0",
                 "0",
             ],
+        )
+
+    def test_apply_all_merges_legacy_rules_into_order_and_deletes_rules(self) -> None:
+        calls = self._run_apply_with_loaded_state(
+            "true",
+            existing_order="custom-order",
+            existing_legacy="legacy-rule,wezterm-maximize",
+        )
+        self.assertIn(
+            [
+                "kwriteconfig6",
+                "--file",
+                "kwinrulesrc",
+                "--group",
+                "General",
+                "--key",
+                "Order",
+                "custom-order,legacy-rule,wezterm-maximize,ghostty-maximize",
+            ],
+            calls,
+        )
+        self.assertIn(
+            [
+                "kwriteconfig6",
+                "--file",
+                "kwinrulesrc",
+                "--group",
+                "General",
+                "--key",
+                "rules",
+                "--delete",
+            ],
+            calls,
         )
 
     def test_apply_all_skips_load_when_already_loaded(self) -> None:
