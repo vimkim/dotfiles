@@ -22,8 +22,8 @@ Several agents, such as parallel Herdr Spaces, can integrate into the same Tier 
 ## Step-by-step procedure
 
 1. **Inspect**: Check branch, worktrees, and status; preserve unrelated changes throughout.
-2. **Select checkout**:
-   - Starting on `main`, `develop`, or `feature/*`: create or reuse a sibling task worktree on a separate topic branch based on it, and record the starting branch as the merge destination.
+2. **Select checkout (before any file edit)**:
+   - Starting on `main`, `develop`, or `feature/*`: never edit, create, or commit files directly in that checkout—not even for a one-line, README, or docs edit, and even in a solo personal repo. Create or reuse a sibling task worktree on a separate topic branch based on it, make all edits there, and record the starting branch as the merge destination.
    - Starting on another named branch: use the current checkout and the repository's documented or agreed integration destination.
 3. **Commit locally before review**: Run focused checks, review the diff, and commit all meaningful task changes locally (local task commits are authorized). Stage only task files; ignore only disposable outputs with narrow `.gitignore` rules. Report checkout, branch, commit, checks, limitations, and unrelated dirt. Grilling sessions or errors may leave work uncommitted — report remaining changes and next step.
 4. **Approve integration (Tier 2)**: Ask once for approval to rebase onto the current local destination and merge locally (with squash as a fallback), including pushing the merged destination branch when applicable.
