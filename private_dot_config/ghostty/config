@@ -1,0 +1,16 @@
+# Font fallback chain: Maple Mono NF -> Jetendard -> Flog Symbols -> JetBrains Mono -> FontConfig fallback
+# Emoji and ligatures are intentionally left at Ghostty defaults.
+font-family = Maple Mono NF
+font-family = Jetendard
+font-family = Flog Symbols
+font-family = JetBrains Mono
+font-size = 14
+adjust-cell-height = 6%
+
+# Theme uses Ghostty's built-in default (identical hex palette to .wezterm.lua's "Ghostty Default").
+bold-color = bright
+
+# Match WezTerm padding and startup maximize
+window-padding-x = 4
+window-padding-y = 4
+maximize = true

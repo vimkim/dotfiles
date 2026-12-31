@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Apply Windows-like KDE shortcuts, KWin script, and terminal maximize rules."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+META_UP = "285212691"
+META_DOWN = "285212693"
+META_PGUP = "285212694"
+
+KWIN_SCRIPT_ID = "win-down-restore-minimize"
+KWIN_SCRIPT_REL = Path(".local/share/kwin/scripts") / KWIN_SCRIPT_ID / "contents/code/main.js"
+
+REQUIRED_TOOLS = ("kreadconfig6", "kwriteconfig6", "busctl", "qdbus-qt6")
+
+WINDOW_RULES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "wezterm-maximize",
+        (
+            ("Description", "Maximize WezTerm windows initially"),
+            ("wmclass", "wezterm"),
+            ("wmclassmatch", "2"),  # SubstringMatch: org.wezfurlong.wezterm, WezTerm1, WezTerm2
+            ("types", "1"),  # Normal windows only
+            ("maximizehoriz", "true"),
+            ("maximizehorizrule", "3"),  # Apply Initially
+            ("maximizevert", "true"),
+            ("maximizevertrule", "3"),  # Apply Initially
+        ),
+    ),
+    (
+        "ghostty-maximize",
+        (
+            ("Description", "Maximize Ghostty windows initially"),
+            ("wmclass", "ghostty"),
+            ("wmclassmatch", "2"),  # SubstringMatch: com.mitchellh.ghostty
+            ("types", "1"),
+            ("maximizehoriz", "true"),
+            ("maximizehorizrule", "3"),
+            ("maximizevert", "true"),
+            ("maximizevertrule", "3"),
+        ),
+    ),
+)
+
+CommandRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+
+
+def default_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    """Run a command with captured text output and raise on non-zero exit."""
+    return subprocess.run(cmd, text=True, capture_output=True, check=True)
+
+
+def merge_rule_ids(existing_value: str, required_ids: Sequence[str]) -> str:
+    """Append missing KWin rule group IDs while preserving existing order."""
+    seen: set[str] = set()
+    merged: list[str] = []
+    for raw in existing_value.split(","):
+        rule_id = raw.strip()
+        if rule_id and rule_id not in seen:
+            seen.add(rule_id)
+            merged.append(rule_id)
+    for rule_id in required_ids:
+        if rule_id not in seen:
+            seen.add(rule_id)
+            merged.append(rule_id)
+    return ",".join(merged)
+
+
+def check_prereqs(
+    home: Path,
+    which: Callable[[str], str | None] = shutil.which,
+) -> Path:
+    """Verify required KDE CLI tools and the installed KWin script exist."""
+    missing_tools = [tool for tool in REQUIRED_TOOLS if which(tool) is None]
+    if missing_tools:
+        raise RuntimeError(f"Missing required KDE tools: {', '.join(missing_tools)}")
+
+    script_path = home / KWIN_SCRIPT_REL
+    if not script_path.is_file():
+        raise RuntimeError(f"Missing KWin script: {script_path}")
+    return script_path
+
+
+def _set_foreign_shortcut(
+    run_cmd: CommandRunner,
+    action_id: tuple[str, str, str, str],
+    keycodes: Sequence[str],
+) -> None:
+    cmd = [
+        "busctl",
+        "--user",
+        "call",
+        "org.kde.kglobalaccel",
+        "/kglobalaccel",
+        "org.kde.KGlobalAccel",
+        "setForeignShortcutKeys",
+        "asa(ai)",
+        "4",
+        *action_id,
+        str(len(keycodes)),
+    ]
+    for code in keycodes:
+        cmd.extend(["4", code, "0", "0", "0"])
+    run_cmd(cmd)
+
+
+def apply_all(
+    run_cmd: CommandRunner = default_runner,
+    home: Path | None = None,
+    which: Callable[[str], str | None] = shutil.which,
+) -> None:
+    """Apply KWin shortcuts, plugin enablement, and initial-maximize window rules."""
+    resolved_home = home if home is not None else Path.home()
+    script_path = check_prereqs(resolved_home, which=which)
+
+    # Free Meta+Up from top quick-tile and bind it (keeping Meta+PgUp) to Window Maximize.
+    _set_foreign_shortcut(
+        run_cmd,
+        ("kwin", "Window Quick Tile Top", "KWin", "Quick Tile Window to the Top"),
+        (),
+    )
+    _set_foreign_shortcut(
+        run_cmd,
+        ("kwin", "Window Maximize", "KWin", "Maximize Window"),
+        (META_UP, META_PGUP),
+    )
+
+    # Free Meta+Down from bottom quick-tile so the KWin script can own Meta+Down.
+    _set_foreign_shortcut(
+        run_cmd,
+        ("kwin", "Window Quick Tile Bottom", "KWin", "Quick Tile Window to the Bottom"),
+        (),
+    )
+
+    run_cmd(
+        [
+            "kwriteconfig6",
+            "--file",
+            "kwinrc",
+            "--group",
+            "Plugins",
+            "--key",
+            f"{KWIN_SCRIPT_ID}Enabled",
+            "true",
+        ]
+    )
+
+    existing_rules = run_cmd(
+        [
+            "kreadconfig6",
+            "--file",
+            "kwinrulesrc",
+            "--group",
+            "General",
+            "--key",
+            "rules",
+        ]
+    ).stdout.strip()
+    merged_rules = merge_rule_ids(existing_rules, [rule_id for rule_id, _ in WINDOW_RULES])
+    run_cmd(
+        [
+            "kwriteconfig6",
+            "--file",
+            "kwinrulesrc",
+            "--group",
+            "General",
+            "--key",
+            "rules",
+            merged_rules,
+        ]
+    )
+    for rule_id, entries in WINDOW_RULES:
+        for key, value in entries:
+            run_cmd(
+                [
+                    "kwriteconfig6",
+                    "--file",
+                    "kwinrulesrc",
+                    "--group",
+                    rule_id,
+                    "--key",
+                    key,
+                    value,
+                ]
+            )
+
+    run_cmd(["qdbus-qt6", "org.kde.KWin", "/KWin", "reconfigure"])
+
+    loaded = run_cmd(
+        [
+            "qdbus-qt6",
+            "org.kde.KWin",
+            "/Scripting",
+            "org.kde.kwin.Scripting.isScriptLoaded",
+            KWIN_SCRIPT_ID,
+        ]
+    ).stdout.strip().lower()
+    if loaded != "true":
+        run_cmd(
+            [
+                "qdbus-qt6",
+                "org.kde.KWin",
+                "/Scripting",
+                "org.kde.kwin.Scripting.loadScript",
+                str(script_path),
+                KWIN_SCRIPT_ID,
+            ]
+        )
+        run_cmd(["qdbus-qt6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start"])
+
+    # Ensure Meta+Down is bound to the script's shortcut even if already registered earlier.
+    _set_foreign_shortcut(
+        run_cmd,
+        (
+            "kwin",
+            "Window Restore or Minimize",
+            "KWin",
+            "Restore or Minimize Window (Windows-like)",
+        ),
+        (META_DOWN,),
+    )
+
+
+def main() -> int:
+    try:
+        apply_all()
+    except (RuntimeError, subprocess.CalledProcessError) as exc:
+        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+        print(f"apply-kde-shortcuts: {detail}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

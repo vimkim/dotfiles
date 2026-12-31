@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Description": "Windows-like Meta+Down: unfullscreen, untile, unmaximize, or minimize active window",
+        "Icon": "preferences-system-windows-script-test",
+        "Id": "win-down-restore-minimize",
+        "License": "MIT",
+        "Name": "Windows-like Meta+Down (Restore or Minimize)"
+    },
+    "X-Plasma-API": "javascript"
+}
