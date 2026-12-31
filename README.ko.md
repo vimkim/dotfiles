@@ -20,7 +20,7 @@
   </picture>
 </p>
 
-`chezmoi apply`는 `~/.config/chezmoi/chezmoi.toml`의 머신별 값을 템플릿에 반영하고, `.chezmoiignore`에 적힌 문서·테스트·인증 토큰 경로는 건너뛴 채 셸, 스크립트, 에이전트 설정을 `$HOME`에 배포합니다. `.chezmoiscripts/`의 일회성 스크립트가 `gh-stack`, Dirpick, `html-serve`, `herdr-next-to-current`, `my-git-utils`, `shell-live-complete` 같은 보조 도구를 설치합니다. 초기 설정 뒤에는 `daily-update`가 `daily-update.toml`과 `skills.json`을 기준으로 체크아웃, CLI, 스킬을 갱신합니다.
+`chezmoi apply`는 `~/.config/chezmoi/chezmoi.toml`의 머신별 값을 템플릿에 반영하고, `.chezmoiignore`에 적힌 문서·테스트·인증 토큰 경로는 건너뛴 채 셸, 스크립트, 에이전트 설정을 `$HOME`에 배포합니다. `.chezmoiscripts/`의 일회성 스크립트가 `gh-stack`, Dirpick, `html-serve`, `herdr-next-to-current`, `my-git-utils`, `flyline` 같은 보조 도구를 설치합니다. 초기 설정 뒤에는 `daily-update`가 `daily-update.toml`과 `skills.json`을 기준으로 체크아웃, CLI, 스킬을 갱신합니다.
 
 ## 빠른 시작
 

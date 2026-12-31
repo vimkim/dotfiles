@@ -62,3 +62,6 @@ useful-patch/github-font-to-maple-mono.css
 .config/xkb/symbols/colemakp
 .local/bin/install-colemakp
 .config/my-scripts/bin/diff-xkb.sh
+
+# Retired inshellisense config (unused).
+.config/inshellisense/rc.toml

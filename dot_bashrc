@@ -105,42 +105,8 @@ fi
 if [ -f /etc/bashrc ]; then
     . /etc/bashrc
 fi
-# /etc/bashrc sets a PROMPT_COMMAND that writes OSC title sequences to stdout,
-# which corrupts ble.sh's read -e wrapper ($(ble/builtin/read/.loop)). Route it
-# directly to /dev/tty instead of stdout when writable.
-case "${PROMPT_COMMAND:-}" in
-    'printf "\033]0;'*|'printf "\033k'*)
-        PROMPT_COMMAND="[ -w /dev/tty ] && { ${PROMPT_COMMAND}; } >/dev/tty 2>/dev/null || :"
-        ;;
-esac
 
-# Detect whether inshellisense will immediately wrap this outer shell (`is -s bash ; exit`),
-# so only the inner ISTERM=1 session loads line-editor hooks.
-_is_init="${XDG_DATA_HOME:-$HOME/.local/share}/inshellisense/init/bash/init.sh"
-_is_will_wrap=0
-if [ -n "${BASH_ENABLE_INSHELLISENSE:-}" ] && [ -z "${ISTERM:-}" ] \
-    && [ -z "${VSCODE_RESOLVING_ENVIRONMENT:-}" ] && [[ $- == *i* && $- != *c* ]] \
-    && command -v is >/dev/null 2>&1 && [ -f "$_is_init" ]; then
-    _is_will_wrap=1
-fi
-
-# Live completion toolkit (vimkim/shell-live-complete): default to fzf mode
-# (set SHELL_LIVE_COMPLETE_MODE=ble to use ble.sh instead).
-: "${SHELL_LIVE_COMPLETE_MODE:=fzf}"
-_slc_dir=""
-if [ "$_is_will_wrap" -eq 0 ]; then
-    for _slc_candidate in "${SHELL_LIVE_COMPLETE_DIR:-}" "$HOME/gh/shell-live-complete" "$HOME/.local/share/shell-live-complete"; do
-        if [ -n "$_slc_candidate" ] && [ -r "$_slc_candidate/bash/init.bash" ]; then
-            _slc_dir="$_slc_candidate"
-            break
-        fi
-    done
-    unset _slc_candidate
-fi
-
-if [ -n "$_slc_dir" ] && [ -r "$_slc_dir/bash/preinit.bash" ]; then
-    SHELL_LIVE_COMPLETE_DIR="$_slc_dir" . "$_slc_dir/bash/preinit.bash"
-elif (( BASH_VERSINFO[0] >= 5 )); then
+if (( BASH_VERSINFO[0] >= 5 )); then
     shopt -s progcomp_alias
 fi
 
@@ -153,7 +119,7 @@ alias chezd='cd ~/.local/share/chezmoi/'
 # Tab completion: list candidates on first Tab, complete common prefix first,
 # then cycle forward/backward with Tab / Shift-Tab (Alt-? still prints
 # Carapace descriptions via possible-completions).
-if [[ -z "${BLE_VERSION-}" && -z "${_slc_dir:-}" && -t 0 ]] && [[ -o emacs || -o vi ]]; then
+if [[ -t 0 ]] && [[ -o emacs || -o vi ]]; then
     bind 'set show-all-if-ambiguous on'
     bind 'set menu-complete-display-prefix on'
     bind 'set completion-ignore-case on'
@@ -317,13 +283,7 @@ fi
 # Carapace completions (~1000 CLIs, matching nushell).
 # Runs before worktrunk so `wt` keeps its own dynamic completer.
 if (( BASH_VERSINFO[0] >= 4 )) && command -v carapace >/dev/null 2>&1; then
-    if [ -n "${_slc_dir:-}" ] && [ -r "$_slc_dir/bash/carapace.bash" ]; then
-        . "$_slc_dir/bash/carapace.bash"
-    elif [[ -n "${BLE_VERSION-}" ]]; then
-        source <(carapace _carapace bash-ble)
-    else
-        source <(carapace _carapace bash)
-    fi
+    source <(carapace _carapace bash)
 fi
 
 # Everyday helpers shared with Zsh, after shell-specific initialization.
@@ -361,27 +321,26 @@ if command -v wt >/dev/null 2>&1; then
     eval "$(command wt config shell init bash)"
 fi
 
-if [ -n "${_slc_dir:-}" ] && [ -r "$_slc_dir/bash/init.bash" ]; then
-    SHELL_LIVE_COMPLETE_SKIP_CARAPACE=1 . "$_slc_dir/bash/init.bash"
-elif [[ -n "${BLE_VERSION-}" ]]; then
-    ble-attach
-fi
-unset _slc_dir
-
 # Flyline (Rust Readline replacement with fuzzy tab completion).
-# Set BASH_DISABLE_FLYLINE=1 to fall back to shell-live-complete (fzf).
+# Set BASH_DISABLE_FLYLINE=1 to bypass (e.g., recovery or Readline tests).
 _flyline_lib="${FLYLINE_LIB:-$HOME/.local/lib/libflyline.so}"
-if [ -z "${BASH_DISABLE_FLYLINE:-}" ] && [ -z "${BLE_VERSION:-}" ] \
-    && [ -z "${ISTERM:-}" ] && [ "$_is_will_wrap" -eq 0 ] \
-    && [ -r "$_flyline_lib" ]; then
-    if enable -f "$_flyline_lib" flyline 2>/dev/null; then
+_flyline_rc=0
+if [ -z "${BASH_DISABLE_FLYLINE:-}" ]; then
+    if enable flyline 2>/dev/null; then
+        flyline mouse --mode disabled 2>/dev/null || :
+    elif [ ! -r "$_flyline_lib" ]; then
+        printf 'bashrc: error: flyline not installed (missing %s); install via chezmoi apply or https://github.com/HalFrgrd/flyline\n' "$_flyline_lib" >&2
+        _flyline_rc=1
+    elif ! enable -f "$_flyline_lib" flyline; then
+        printf 'bashrc: error: failed to load flyline from %s\n' "$_flyline_lib" >&2
+        _flyline_rc=1
+    else
         flyline mouse --mode disabled 2>/dev/null || :
     fi
 fi
 unset _flyline_lib
-
-# inshellisense (opt-in IDE-style autocomplete overlay; run `is` manually or set BASH_ENABLE_INSHELLISENSE=1).
-if [ -n "${BASH_ENABLE_INSHELLISENSE:-}" ] && command -v is >/dev/null 2>&1 && [ -f "$_is_init" ]; then
-    . "$_is_init"
+if [ "$_flyline_rc" -ne 0 ]; then
+    unset _flyline_rc
+    return 1
 fi
-unset _is_init _is_will_wrap
+unset _flyline_rc

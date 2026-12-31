@@ -431,16 +431,6 @@ if ! command -v gh > /dev/null 2>&1; then
 fi
 
 
-# Native live-filtering completion menu via shell-live-complete (uses
-# dot_zshrc's cached Carapace init below).
-for _slc_dir in "${SHELL_LIVE_COMPLETE_DIR:-}" "$HOME/gh/shell-live-complete" "$HOME/.local/share/shell-live-complete"; do
-    if [[ -n "$_slc_dir" && -r "$_slc_dir/zsh/init.zsh" ]]; then
-        SHELL_LIVE_COMPLETE_SKIP_CARAPACE=1 source "$_slc_dir/zsh/init.zsh"
-        break
-    fi
-done
-unset _slc_dir
-
 # Carapace completions (~1000 CLIs, matching nushell).
 # Runs after sheldon (so fzf-tab detection works) and before worktrunk (so `wt` keeps its own completer).
 if (( $+commands[carapace] )); then

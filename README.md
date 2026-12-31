@@ -20,7 +20,7 @@ Personal Linux dotfiles managed with [chezmoi](https://www.chezmoi.io/). The rep
   </picture>
 </p>
 
-`chezmoi apply` renders templates with machine-local values from `~/.config/chezmoi/chezmoi.toml`, skips documentation, tests, and secret token directories listed in `.chezmoiignore`, and deploys shells, scripts, and agent configs into `$HOME`. One-time scripts in `.chezmoiscripts/` install companion tools such as `gh-stack`, Dirpick, `html-serve`, `herdr-next-to-current`, `my-git-utils`, and `shell-live-complete`. After setup, `daily-update` refreshes tracked checkouts, CLIs, and skills against `daily-update.toml` and `skills.json`.
+`chezmoi apply` renders templates with machine-local values from `~/.config/chezmoi/chezmoi.toml`, skips documentation, tests, and secret token directories listed in `.chezmoiignore`, and deploys shells, scripts, and agent configs into `$HOME`. One-time scripts in `.chezmoiscripts/` install companion tools such as `gh-stack`, Dirpick, `html-serve`, `herdr-next-to-current`, `my-git-utils`, and `flyline`. After setup, `daily-update` refreshes tracked checkouts, CLIs, and skills against `daily-update.toml` and `skills.json`.
 
 ## Quickstart
 

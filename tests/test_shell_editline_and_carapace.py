@@ -77,7 +77,7 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
 
     def test_shell_syntax(self) -> None:
         for shell, files in (
-            ("bash", [BASHRC, PRODUCTIVITY]),
+            ("bash", [BASHRC, PRODUCTIVITY, REPO / ".chezmoiscripts/run_once_after_install-flyline.sh"]),
             ("zsh", [ZSHRC, PRODUCTIVITY]),
         ):
             if not shutil.which(shell):
@@ -203,6 +203,7 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
                     "ZDOTDIR": str(self.home),
                     "TERM": "xterm-256color",
                     "DISABLE_AUTO_UPDATE": "true",
+                    "BASH_DISABLE_FLYLINE": "1",
                 }
                 if shell == "bash":
                     argv = [shell, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"]
@@ -238,6 +239,7 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
             **os.environ,
             "HOME": str(self.home),
             "TERM": "xterm-256color",
+            "BASH_DISABLE_FLYLINE": "1",
         }
         argv = [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"]
         master, _ = self._spawn_pty_shell(argv, env, self.root)
@@ -277,130 +279,131 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
         second_tab = read_until(master, b"ck-attr", timeout=5.0).decode(errors="replace")
         self.assertIn("ck-attr", second_tab, second_tab)
 
-    @unittest.skipUnless(
-        shutil.which("carapace") and Path("/home/vimkim/gh/shell-live-complete/bash/init.bash").is_file(),
-        "requires carapace and /home/vimkim/gh/shell-live-complete",
-    )
-    def test_dotfiles_integrate_with_shell_live_complete(self) -> None:
-        has_wt = bool(shutil.which("wt"))
-        slc_dir = "/home/vimkim/gh/shell-live-complete"
-
-        if shutil.which("zsh"):
-            with self.subTest(shell="zsh"):
-                env = {
-                    **os.environ,
-                    "HOME": str(self.home),
-                    "XDG_CONFIG_HOME": str(self.home / ".config"),
-                    "XDG_DATA_HOME": str(self.home / ".local/share"),
-                    "ZDOTDIR": str(self.home),
-                    "TERM": "xterm-256color",
-                    "DISABLE_AUTO_UPDATE": "true",
-                    "SHELL_LIVE_COMPLETE_DIR": slc_dir,
-                }
-                master, _ = self._spawn_pty_shell([shutil.which("zsh") or "zsh", "-i"], env, self.root)
-                read_until(master, b"\x1b[?2004h", timeout=8.0)
-                probe = (
-                    b'print -r -- "FZF_TAB=$(( $+functions[fzf-tab-complete] || $+functions[_fzf_tab_complete] ))"; '
-                    b'zstyle -L ":completion:*:*:*:*:*" menu; '
-                    b'print -r -- "git=$_comps[git]"; '
-                    + (b'print -r -- "wt=$_comps[wt]"; ' if has_wt else b"")
-                    + b'printf "SLC_ZSH_%s\\n" "OK"\r'
-                )
-                os.write(master, probe)
-                out = read_until(master, b"SLC_ZSH_OK", timeout=10.0).decode(errors="replace")
-                self.assertIn("SLC_ZSH_OK", out, out)
-                self.assertIn("FZF_TAB=0", out, out)
-                self.assertIn("menu select interactive", out, out)
-                self.assertIn("git=_carapace_completer", out, out)
-                if has_wt:
-                    self.assertIn("wt=_wt_lazy_complete", out, out)
-
-        if shutil.which("bash") and shutil.which("fzf"):
-            with self.subTest(shell="bash-fzf"):
-                env = {
-                    **os.environ,
-                    "HOME": str(self.home),
-                    "TERM": "xterm-256color",
-                    "BASH_DISABLE_BLESH": "1",
-                    "SHELL_LIVE_COMPLETE_DIR": slc_dir,
-                }
-                master, _ = self._spawn_pty_shell(
-                    [shutil.which("bash") or "bash", "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
-                    env,
-                    self.root,
-                )
-                read_until(master, b"\x1b[?2004h", timeout=8.0)
-                probe = (
-                    b'complete -p git; '
-                    + (b'complete -p wt; ' if has_wt else b"")
-                    + b'bind -X; printf "SLC_BASH_%s\\n" "OK"\r'
-                )
-                os.write(master, probe)
-                out = read_until(master, b"SLC_BASH_OK", timeout=10.0).decode(errors="replace")
-                self.assertIn("SLC_BASH_OK", out, out)
-                self.assertIn("_carapace_completer", out, out)
-                self.assertIn("_slc_bash_fzf_tab_complete", out, out)
-                if has_wt:
-                    self.assertIn("_wt_lazy_complete", out, out)
-
-    def test_bash_inshellisense_is_opt_in_and_fzf_is_default(self) -> None:
+    def test_bash_errors_when_flyline_missing(self) -> None:
         bash = shutil.which("bash")
         if not bash:
             self.skipTest("requires bash")
-        fake_is = self.bin / "is"
-        fake_is.write_text("#!/bin/sh\nexit 0\n")
-        fake_is.chmod(0o755)
-        init_file = self.home / ".local/share/inshellisense/init/bash/init.sh"
-        init_file.parent.mkdir(parents=True, exist_ok=True)
-        init_file.write_text('printf "IS_HOOK_%s\\n" "LOADED"\n')
-
-        base_env = {
+        env = {
             **os.environ,
             "HOME": str(self.home),
             "TERM": "xterm-256color",
-            "PATH": f"{self.bin}:{os.environ['PATH']}",
-            "BASH_DISABLE_BLESH": "1",
+            "BASH_FULL_INIT": "1",
         }
-        base_env.pop("BASH_ENABLE_INSHELLISENSE", None)
-        base_env.pop("SHELL_LIVE_COMPLETE_MODE", None)
-        base_env.pop("XDG_DATA_HOME", None)
-
-        with self.subTest(mode="default-opt-out-and-fzf-default"):
-            master, _ = self._spawn_pty_shell(
-                [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
-                base_env,
-                self.root,
-            )
-            read_until(master, b"\x1b[?2004h", timeout=8.0)
-            os.write(master, b'printf "MODE=%s IS_DEFAULT_%s\\n" "$SHELL_LIVE_COMPLETE_MODE" "OK"\r')
-            out = read_until(master, b"IS_DEFAULT_OK", timeout=8.0).decode(errors="replace")
-            self.assertIn("MODE=fzf IS_DEFAULT_OK", out, out)
-            self.assertNotIn("IS_HOOK_LOADED", out, out)
-
-        with self.subTest(mode="opt-in-enabled"):
-            enabled_env = {**base_env, "BASH_ENABLE_INSHELLISENSE": "1"}
-            master, _ = self._spawn_pty_shell(
-                [bash, "--noprofile", "--rcfile", str(self.home / ".bashrc"), "-i"],
-                enabled_env,
-                self.root,
-            )
-            out = read_until(master, b"IS_HOOK_LOADED", timeout=8.0).decode(errors="replace")
-            self.assertIn("IS_HOOK_LOADED", out, out)
-
-    def test_inshellisense_rc_toml_is_valid(self) -> None:
-        import tomllib
-
-        rc_path = REPO / "private_dot_config/inshellisense/rc.toml"
-        data = tomllib.loads(rc_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            data,
-            {
-                "useAliases": True,
-                "useNerdFont": True,
-                "maxSuggestions": 10,
-                "boxBorderStyle": "rounded",
-            },
+        env.pop("BASH_DISABLE_FLYLINE", None)
+        env.pop("FLYLINE_LIB", None)
+        res = subprocess.run(
+            [
+                bash,
+                "--noprofile",
+                "--norc",
+                "-i",
+                "-c",
+                f'source "{self.home / ".bashrc"}"; printf "RC=%s\\n" "$?"',
+            ],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
+        self.assertIn("bashrc: error: flyline not installed", res.stderr, res.stderr)
+        self.assertIn("RC=1", res.stdout, res.stdout)
+
+    def test_bash_errors_when_flyline_load_fails(self) -> None:
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("requires bash")
+        bad_lib = self.home / ".local/lib/libflyline.so"
+        bad_lib.parent.mkdir(parents=True, exist_ok=True)
+        bad_lib.write_text("not an elf shared object\n")
+        env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "TERM": "xterm-256color",
+            "BASH_FULL_INIT": "1",
+        }
+        env.pop("BASH_DISABLE_FLYLINE", None)
+        env.pop("FLYLINE_LIB", None)
+        res = subprocess.run(
+            [
+                bash,
+                "--noprofile",
+                "--norc",
+                "-i",
+                "-c",
+                f'source "{self.home / ".bashrc"}"; printf "RC=%s\\n" "$?"',
+            ],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertIn("bashrc: error: failed to load flyline", res.stderr, res.stderr)
+        self.assertIn("RC=1", res.stdout, res.stdout)
+
+    @unittest.skipUnless(
+        Path("/home/vimkim/.local/lib/libflyline.so").is_file(),
+        "requires installed /home/vimkim/.local/lib/libflyline.so",
+    )
+    def test_install_flyline_script_skips_when_already_loadable(self) -> None:
+        install_dir = self.root / "lib"
+        install_dir.mkdir()
+        (install_dir / "libflyline.so").symlink_to("/home/vimkim/.local/lib/libflyline.so")
+        script = REPO / ".chezmoiscripts/run_once_after_install-flyline.sh"
+        res = subprocess.run(
+            ["bash", str(script)],
+            env={
+                **os.environ,
+                "FLYLINE_INSTALL_DIR": str(install_dir),
+                "PATH": f"{self.bin}:/usr/bin:/bin",
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("bash")
+        and shutil.which("carapace")
+        and Path("/home/vimkim/.local/lib/libflyline.so").is_file(),
+        "requires bash, carapace, and /home/vimkim/.local/lib/libflyline.so",
+    )
+    def test_bash_loads_installed_flyline_and_carapace(self) -> None:
+        bash = shutil.which("bash") or "bash"
+        env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "TERM": "xterm-256color",
+            "BASH_FULL_INIT": "1",
+            "FLYLINE_LIB": "/home/vimkim/.local/lib/libflyline.so",
+        }
+        env.pop("BASH_DISABLE_FLYLINE", None)
+        res = subprocess.run(
+            [
+                bash,
+                "--noprofile",
+                "--rcfile",
+                str(self.home / ".bashrc"),
+                "-i",
+                "-c",
+                f'printf "TYPE=%s\\n" "$(type -t flyline)"; '
+                f'complete -p git; '
+                f'source "{self.home / ".bashrc"}"; '
+                f'printf "RESOURCE=%s\\n" "$?"',
+            ],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("bashrc: error:", res.stderr, res.stderr)
+        self.assertIn("TYPE=builtin", res.stdout, res.stdout)
+        self.assertIn("_carapace_completer", res.stdout, res.stdout)
+        self.assertIn("RESOURCE=0", res.stdout, res.stdout)
 
     def test_sheldon_plugins_toml_enables_fzf_tab(self) -> None:
         import tomllib
@@ -410,10 +413,10 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
         self.assertEqual(data["plugins"]["fzf-tab"], {"github": "Aloxaf/fzf-tab"})
 
     @unittest.skipUnless(
-        shutil.which("zsh") and shutil.which("carapace") and Path("/home/vimkim/gh/shell-live-complete/zsh/init.zsh").is_file(),
-        "requires zsh, carapace, and /home/vimkim/gh/shell-live-complete",
+        shutil.which("zsh") and shutil.which("carapace"),
+        "requires zsh and carapace",
     )
-    def test_zsh_detects_fzf_tab_complete_for_carapace_and_skips_complist(self) -> None:
+    def test_zsh_detects_fzf_tab_complete_for_carapace_format(self) -> None:
         fake_sheldon = self.bin / "sheldon"
         fake_sheldon.write_text(
             "#!/bin/sh\n"
@@ -435,7 +438,6 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "TERM": "xterm-256color",
             "DISABLE_AUTO_UPDATE": "true",
-            "SHELL_LIVE_COMPLETE_DIR": "/home/vimkim/gh/shell-live-complete",
         }
         master, _ = self._spawn_pty_shell([shutil.which("zsh") or "zsh", "-i"], env, self.root)
         read_until(master, b"\x1b[?2004h", timeout=8.0)

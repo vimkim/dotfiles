@@ -166,6 +166,7 @@ class RenewalTest(unittest.TestCase):
         shutil.copyfile(SCRIPTS / "shell/productivity.sh", self.scripts / "shell/productivity.sh")
         shutil.copytree(ROOT / "private_dot_config/nushell", self.home / ".config/nushell")
         # Disable unrelated interactive tools, leaving both real startup files intact.
+        self.env["BASH_DISABLE_FLYLINE"] = "1"
         for command in ("starship", "atuin", "daily-update", "direnv", "fastfetch"):
             stub = self.bin / command
             stub.write_text("#!/bin/sh\nexit 0\n")

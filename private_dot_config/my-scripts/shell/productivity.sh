@@ -156,28 +156,11 @@ elif [ -n "${BASH_VERSION:-}" ]; then
     esac
 fi
 
-# Zsh and attached ble.sh preload the next prompt. Plain Bash uses Readline.
-_productivity_ble_apply_preload() {
-    local previous_status=$?
-    blehook PRECMD-=_productivity_ble_apply_preload 2>/dev/null || :
-    if [ -n "${_PRODUCTIVITY_BLE_PRELOAD+x}" ]; then
-        ble-edit/content/reset "$_PRODUCTIVITY_BLE_PRELOAD" newline
-        _ble_edit_ind=${#_PRODUCTIVITY_BLE_PRELOAD}
-        unset _PRODUCTIVITY_BLE_PRELOAD
-    fi
-    return "$previous_status"
-}
-
+# Zsh preloads the next prompt. Bash uses Readline.
 _productivity_edit_command() {
     local edited
     if [ -n "${ZSH_VERSION:-}" ]; then
         print -z -- "$1"
-    elif [[ -n "${BLE_VERSION:-}" && -n "${_ble_attached:-}" && $- == *i* ]] \
-        && declare -F blehook >/dev/null 2>&1 \
-        && declare -F ble-edit/content/reset >/dev/null 2>&1; then
-        _PRODUCTIVITY_BLE_PRELOAD=$1
-        blehook PRECMD-=_productivity_ble_apply_preload 2>/dev/null || :
-        blehook PRECMD+=_productivity_ble_apply_preload
     elif [[ $- == *i* ]]; then
         IFS= read -er -i "$1" -p 'Run: ' edited || return
         [ -n "$edited" ] || return 0
