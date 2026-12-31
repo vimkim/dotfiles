@@ -23,5 +23,7 @@ include = [
     "*/.version",
     "*/.revision-hash",
     "*/zsh-syntax-highlighting.zsh",
+    "*/highlighters",
+    "*/highlighters/*",
     "*/highlighters/*/*-highlighter.zsh",
 ]

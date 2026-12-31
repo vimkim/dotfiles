@@ -428,6 +428,9 @@ class ShellEditlineAndCarapaceTests(unittest.TestCase):
         highlighting = data[".local/share/zsh/plugins/zsh-syntax-highlighting"]
         self.assertEqual(highlighting["type"], "archive")
         self.assertIn("zsh-users/zsh-syntax-highlighting", highlighting["url"])
+        self.assertIn("*/highlighters", highlighting["include"])
+        self.assertIn("*/highlighters/*", highlighting["include"])
+        self.assertNotIn("exclude", highlighting)
         self.assertTrue(highlighting.get("refreshPeriod"))
 
     @unittest.skipUnless(
