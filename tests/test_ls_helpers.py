@@ -191,6 +191,20 @@ class ListingTests(unittest.TestCase):
                 ended, status_value = os.waitpid(pid, os.WNOHANG)
                 if ended:
                     status = os.waitstatus_to_exitcode(status_value)
+                    # Drain any output still buffered in the PTY after the child exits.
+                    while time.monotonic() < deadline:
+                        ready, _, _ = select.select([master], [], [], 0.05)
+                        if not ready:
+                            break
+                        try:
+                            chunk = os.read(master, 65536)
+                        except OSError as error:
+                            if error.errno != errno.EIO:
+                                raise
+                            break
+                        if not chunk:
+                            break
+                        output.extend(chunk)
                     break
             self.assertIsNotNone(status, f"command hung: {bytes(output)!r}")
             self.assertEqual(status, expected_status, bytes(output))
